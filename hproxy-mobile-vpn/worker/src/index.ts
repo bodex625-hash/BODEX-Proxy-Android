@@ -1,6 +1,16 @@
+export interface D1Database {
+  prepare(query: string): {
+    bind(...values: unknown[]): {
+      first<T = any>(): Promise<T | null>;
+      run(): Promise<unknown>;
+    };
+  };
+}
+
 export interface Env {
   HPROXY_API_KEY: string;
   ADMIN_TOKEN: string;
+  DB: D1Database;
 }
 
 const json = (data: unknown, status = 200) =>
@@ -20,20 +30,52 @@ function safeEqual(a: string, b: string): boolean {
 }
 
 function authorized(request: Request, env: Env): boolean {
-  return safeEqual(
-    request.headers.get("authorization") || "",
-    `Bearer ${env.ADMIN_TOKEN || ""}`
-  ) && Boolean(env.ADMIN_TOKEN);
+  return safeEqual(request.headers.get("authorization") || "", `Bearer ${env.ADMIN_TOKEN || ""}`)
+    && Boolean(env.ADMIN_TOKEN);
 }
 
-async function hproxy(env: Env, path: string): Promise<any> {
-  if (!env.HPROXY_API_KEY) throw new Error("HPROXY_API_KEY is not configured");
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function digest(value: string): Promise<string> {
+  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))));
+}
+
+async function passwordHash(password: string, saltHex: string): Promise<string> {
+  const salt = new Uint8Array(saltHex.match(/.{2}/g)!.map(x => parseInt(x, 16)));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 210000 }, key, 256);
+  return hex(new Uint8Array(bits));
+}
+
+async function hproxy(env: Env, path: string, options: {
+  method?: string; customerId?: string; body?: unknown; idempotencyKey?: string
+} = {}): Promise<any> {
+  if (!env.HPROXY_API_KEY) throw new Error("HProxy API key is not configured");
+  const headers: Record<string, string> = {
+    "X-API-Key": env.HPROXY_API_KEY,
+    accept: "application/json"
+  };
+  if (options.customerId) headers["X-Reseller-Customer-Id"] = options.customerId;
+  if (options.body !== undefined) headers["content-type"] = "application/json";
+  if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
   const response = await fetch(`https://hproxy.com/api/v1${path}`, {
-    headers: { "X-API-Key": env.HPROXY_API_KEY, accept: "application/json" }
+    method: options.method || "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(payload?.error?.message || payload?.message || `HProxy HTTP ${response.status}`);
+    const error: any = new Error(payload?.error?.message || payload?.message || `HProxy HTTP ${response.status}`);
+    error.status = response.status;
+    error.payload = payload;
+    throw error;
   }
   return payload;
 }
@@ -46,61 +88,223 @@ function items(payload: any, key: string): any[] {
   return [];
 }
 
-function failure(error: unknown) {
-  return json({ ok: false, error: error instanceof Error ? error.message : "HProxy request failed" }, 502);
+function failure(error: any) {
+  const status = Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : 502;
+  // Keep provider payloads useful for payment/order state, but never return request headers or secrets.
+  return json({
+    ok: false,
+    error: error instanceof Error ? error.message : "Request failed",
+    ...(error?.payload && typeof error.payload === "object" ? { provider: error.payload } : {})
+  }, status);
+}
+
+async function bodyJson(request: Request): Promise<any> {
+  try { return await request.json(); } catch { throw Object.assign(new Error("Invalid JSON body"), { status: 400 }); }
+}
+
+async function issueSession(env: Env, userId: string): Promise<string> {
+  const token = randomToken();
+  const tokenHash = await digest(token);
+  const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000;
+  await env.DB.prepare("INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+    .bind(tokenHash, userId, expiresAt, Date.now()).run();
+  return token;
+}
+
+async function currentUser(request: Request, env: Env): Promise<{ id: string; email: string } | null> {
+  const token = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!token || token.length > 200) return null;
+  const tokenHash = await digest(token);
+  const row = await env.DB.prepare(
+    "SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > ?"
+  ).bind(tokenHash, Date.now()).first<{ id: string; email: string }>();
+  return row || null;
+}
+
+function customerId(userId: string): string {
+  return `bdx_${userId.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 58)}`;
+}
+
+async function requireCustomer(request: Request, env: Env) {
+  const user = await currentUser(request, env);
+  if (!user) return null;
+  return { user, customerId: customerId(user.id) };
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "BODEX HProxy Mobile API", supplier: "HProxy", mode: "read-only" });
+    if (request.method === "OPTIONS") {
+      return new Response(null, { status: 204, headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "GET,POST,OPTIONS",
+        "access-control-allow-headers": "authorization,content-type,idempotency-key"
+      }});
     }
-    if (!url.pathname.startsWith("/admin/")) return json({ error: "Not found" }, 404);
-    if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401);
-    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    if (request.method === "GET" && url.pathname === "/health") {
+      return json({ ok: true, service: "BODEX HProxy Mobile API", supplier: "HProxy" });
+    }
 
     try {
+      if (url.pathname === "/v1/auth/register" && request.method === "POST") {
+        const input = await bodyJson(request);
+        const email = String(input.email || "").trim().toLowerCase();
+        const password = String(input.password || "");
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 190) {
+          return json({ ok: false, error: "Valid email required" }, 400);
+        }
+        if (password.length < 10 || password.length > 128) {
+          return json({ ok: false, error: "Password must be 10 to 128 characters" }, 400);
+        }
+        const exists = await env.DB.prepare("SELECT id FROM users WHERE email = ?").bind(email).first();
+        if (exists) return json({ ok: false, error: "Account already exists" }, 409);
+        const id = crypto.randomUUID().replace(/-/g, "");
+        const salt = hex(crypto.getRandomValues(new Uint8Array(16)));
+        const hash = await passwordHash(password, salt);
+        await env.DB.prepare("INSERT INTO users (id,email,password_salt,password_hash,created_at) VALUES (?,?,?,?,?)")
+          .bind(id, email, salt, hash, Date.now()).run();
+        const token = await issueSession(env, id);
+        return json({ ok: true, token, user: { id, email } }, 201);
+      }
+
+      if (url.pathname === "/v1/auth/login" && request.method === "POST") {
+        const input = await bodyJson(request);
+        const email = String(input.email || "").trim().toLowerCase();
+        const password = String(input.password || "");
+        const user = await env.DB.prepare("SELECT id,email,password_salt,password_hash FROM users WHERE email = ?")
+          .bind(email).first<{ id: string; email: string; password_salt: string; password_hash: string }>();
+        if (!user || !safeEqual(await passwordHash(password, user.password_salt), user.password_hash)) {
+          return json({ ok: false, error: "Invalid email or password" }, 401);
+        }
+        const token = await issueSession(env, user.id);
+        return json({ ok: true, token, user: { id: user.id, email: user.email } });
+      }
+
+      if (url.pathname.startsWith("/v1/")) {
+        const session = await requireCustomer(request, env);
+        if (!session) return json({ ok: false, error: "Authentication required" }, 401);
+        const { customerId: cid, user } = session;
+
+        if (url.pathname === "/v1/account" && request.method === "GET") {
+          const [profile, wallet] = await Promise.all([
+            hproxy(env, "/customer", { customerId: cid }),
+            hproxy(env, "/wallet", { customerId: cid })
+          ]);
+          return json({ ok: true, user, profile, wallet });
+        }
+
+        if (url.pathname === "/v1/store/products" && request.method === "GET") {
+          const catalog = await hproxy(env, "/products");
+          const products = items(catalog, "products").filter((p: any) =>
+            p?.family === "mobile" && p?.shape === "gateway_gb" && p?.delivery === "lines" && p?.state === "active"
+          );
+          return json({ ok: true, products });
+        }
+
+        if (url.pathname === "/v1/store/quote" && request.method === "GET") {
+          const productId = url.searchParams.get("productId") || "";
+          const quantity = Number(url.searchParams.get("quantity"));
+          if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000) {
+            return json({ ok: false, error: "Invalid product or quantity" }, 400);
+          }
+          const catalog = await hproxy(env, "/products");
+          const product = items(catalog, "products").find((p: any) =>
+            p?.id === productId && p?.family === "mobile" && p?.shape === "gateway_gb" && p?.delivery === "lines" && p?.state === "active"
+          );
+          if (!product) return json({ ok: false, error: "Mobile GB plan unavailable" }, 404);
+          const quote = await hproxy(env, `/products/${encodeURIComponent(productId)}/price?quantity=${quantity}`);
+          return json({ ok: true, product, quote });
+        }
+
+        if (url.pathname === "/v1/store/orders" && request.method === "POST") {
+          const input = await bodyJson(request);
+          const productId = String(input.productId || "");
+          const quantity = Number(input.quantity);
+          const method = input.method === "card" ? "card" : "crypto";
+          const expected = Number(input.expectedAmountCents);
+          const requestId = String(input.requestId || "");
+          if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000 ||
+              !Number.isInteger(expected) || expected < 1 || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
+            return json({ ok: false, error: "Invalid order details" }, 400);
+          }
+          const catalog = await hproxy(env, "/products");
+          const product = items(catalog, "products").find((p: any) =>
+            p?.id === productId && p?.family === "mobile" && p?.shape === "gateway_gb" && p?.delivery === "lines" && p?.state === "active"
+          );
+          if (!product || quantity < Number(product.minQuantity || 1) || quantity > Number(product.maxQuantity || 5000)) {
+            return json({ ok: false, error: "This Mobile package is not available" }, 400);
+          }
+          const result = await hproxy(env, "/orders", {
+            method: "POST", customerId: cid, idempotencyKey: requestId,
+            body: { product_id: productId, quantity, method, expected_amount_cents: expected }
+          });
+          return json({ ok: true, order: result });
+        }
+
+        if (url.pathname === "/v1/store/orders" && request.method === "GET") {
+          const orders = await hproxy(env, "/orders?limit=50&offset=0", { customerId: cid });
+          return json({ ok: true, orders });
+        }
+
+        const orderMatch = url.pathname.match(/^\/v1\/store\/orders\/([a-zA-Z0-9_-]{1,100})$/);
+        if (orderMatch && request.method === "GET") {
+          const order = await hproxy(env, `/orders/${encodeURIComponent(orderMatch[1])}`, { customerId: cid });
+          return json({ ok: true, order });
+        }
+
+        if (url.pathname === "/v1/plans" && request.method === "GET") {
+          const plans = await hproxy(env, "/plans?status=all", { customerId: cid });
+          return json({ ok: true, plans });
+        }
+
+        const planMatch = url.pathname.match(/^\/v1\/plans\/([a-zA-Z0-9_-]{1,100})$/);
+        if (planMatch && request.method === "GET") {
+          const plan = await hproxy(env, `/plans/${encodeURIComponent(planMatch[1])}`, { customerId: cid });
+          return json({ ok: true, plan });
+        }
+
+        const generateMatch = url.pathname.match(/^\/v1\/plans\/([a-zA-Z0-9_-]{1,100})\/generate$/);
+        if (generateMatch && request.method === "POST") {
+          const input = await bodyJson(request);
+          const country = String(input.country || "").toUpperCase();
+          const stickyMinutes = input.stickyMinutes === null || input.stickyMinutes === undefined ? undefined : Number(input.stickyMinutes);
+          if (!/^[A-Z]{2}$/.test(country) || (stickyMinutes !== undefined && (!Number.isInteger(stickyMinutes) || stickyMinutes < 1 || stickyMinutes > 1440))) {
+            return json({ ok: false, error: "Invalid country or sticky duration" }, 400);
+          }
+          const plan = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}`, { customerId: cid });
+          if (plan?.productId && !String(plan.productId).toLowerCase().includes("mobile")) {
+            return json({ ok: false, error: "Only HProxy Mobile plans are supported" }, 400);
+          }
+          const generated = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}/generate`, {
+            method: "POST", customerId: cid,
+            body: { protocol: "socks5", country, ...(stickyMinutes ? { stickyMinutes } : {}) }
+          });
+          return json({ ok: true, generated });
+        }
+
+        return json({ ok: false, error: "Not found" }, 404);
+      }
+
+      if (!url.pathname.startsWith("/admin/")) return json({ error: "Not found" }, 404);
+      if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401);
+      if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+
       if (url.pathname === "/admin/hproxy/status") {
         const account = await hproxy(env, "/me");
         const scopes = Array.isArray(account?.scopes) ? account.scopes : [];
-        return json({
-          ok: true,
-          supplier: "HProxy",
-          userId: account?.userId ?? null,
-          scopes,
-          resellerApproved: scopes.includes("act_as_reseller_customer")
-        });
+        return json({ ok: true, supplier: "HProxy", scopes, resellerApproved: scopes.includes("act_as_reseller_customer") });
       }
-
       if (url.pathname === "/admin/hproxy/mobile-products") {
         const catalog = await hproxy(env, "/products");
         const products = items(catalog, "products").filter((p: any) =>
           p?.family === "mobile" && p?.shape === "gateway_gb" && p?.delivery === "lines"
         );
-        return json({
-          ok: true,
-          products: products.map((p: any) => ({
-            id: p.id,
-            name: p.name ?? p.title ?? p.id,
-            family: p.family,
-            shape: p.shape,
-            delivery: p.delivery,
-            state: p.state,
-            unit: p.unit,
-            minQuantity: p.minQuantity,
-            maxQuantity: p.maxQuantity,
-            howTo: p.howTo,
-            generate: p.generate
-          }))
-        });
+        return json({ ok: true, products });
       }
-
       if (url.pathname === "/admin/hproxy/plans") {
         const payload = await hproxy(env, "/plans?status=all");
         return json({ ok: true, plans: items(payload, "plans") });
       }
-
       return json({ error: "Not found" }, 404);
     } catch (error) {
       return failure(error);
