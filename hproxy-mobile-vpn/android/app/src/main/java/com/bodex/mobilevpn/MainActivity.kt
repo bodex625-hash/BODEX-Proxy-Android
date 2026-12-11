@@ -90,6 +90,7 @@ class MainActivity : Activity() {
         root.addView(label("مرحباً " + email, 16f, Color.WHITE))
         root.addView(label("شراء الباقات يتم من رصيد BODEX لدى HProxy", 14f, GOLD))
         addButton("شراء باقة HProxy Mobile") { loadProducts() }
+        addButton("محفظة BODEX وشحن الرصيد") { loadWallet() }
         addButton("اشتراكاتي واستهلاك GB") { loadPlans() }
         addButton("تسجيل الخروج", false) {
             SessionVault.clear(this); token = null; showAuth()
@@ -129,6 +130,7 @@ class MainActivity : Activity() {
             row.addView(quote, LinearLayout.LayoutParams(0, dp(46), 1f))
             row.addView(buy, LinearLayout.LayoutParams(0, dp(46), 1f))
             card.addView(row)
+            card.addView(button("دفع مباشر لهذه الباقة", false) { requestDirectPurchase(id, qty.text.toString().toIntOrNull() ?: 0) }, lp())
             quote.setOnClickListener {
                 val n = qty.text.toString().toIntOrNull() ?: 0
                 if (n < 1) { status("أدخل كمية صحيحة"); return@setOnClickListener }
@@ -145,7 +147,86 @@ class MainActivity : Activity() {
             }
             root.addView(card, lp())
         }
+        addButton("محفظة BODEX") { loadWallet() }
         addButton("عرض اشتراكاتي") { loadPlans() }
+    }
+
+    private fun loadWallet() {
+        val t = token ?: return
+        api("تحميل محفظة BODEX...") {
+            val result = BodexApi.call("/v1/wallet", token = t)
+            runOnUiThread {
+                clearBody()
+                root.addView(label("محفظة BODEX", 20f, GOLD))
+                val cents = result.optLong("balanceCents", 0L)
+                root.addView(label("الرصيد المتاح: $" + String.format("%.2f", cents / 100.0), 22f, Color.WHITE, true))
+                root.addView(label("كل شحن يحتاج مراجعة وتأكيد BODEX قبل إضافة الرصيد.", 13f, Color.LTGRAY))
+                addButton("طلب شحن رصيد") { showTopupDialog() }
+                val tx = result.optJSONArray("transactions") ?: JSONArray()
+                for (i in 0 until tx.length()) {
+                    val item = tx.optJSONObject(i) ?: continue
+                    val amount = item.optLong("amount_cents", 0L)
+                    val sign = if (amount >= 0) "+" else ""
+                    root.addView(label(sign + "$" + String.format("%.2f", amount / 100.0) +
+                        " • " + item.optString("kind") + " • " + item.optString("source"), 13f, Color.WHITE))
+                }
+                addButton("العودة للمتجر", false) { loadProducts() }
+            }
+        }
+    }
+
+    private fun showTopupDialog() {
+        val amount = EditText(this).apply {
+            hint = "المبلغ بالدولار (مثلاً 10)"
+            inputType = 8194
+            setTextColor(Color.WHITE)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("شحن محفظة BODEX")
+            .setView(amount)
+            .setItems(arrayOf("Sham Cash", "NOWPayments — مراجعة يدوية")) { _, which ->
+                val value = amount.text.toString().trim().toDoubleOrNull()
+                if (value == null || value < 1.0 || value > 1000000.0) {
+                    status("أدخل مبلغاً صحيحاً لا يقل عن دولار واحد")
+                    return@setItems
+                }
+                val cents = (value * 100).toLong()
+                val provider = if (which == 0) "sham_cash" else "nowpayments"
+                api("إنشاء طلب شحن...") {
+                    val body = JSONObject().put("purpose", "topup").put("provider", provider).put("amountCents", cents)
+                    val result = BodexApi.call("/v1/payments/intents", "POST", token, body)
+                    val intent = result.optJSONObject("intent")
+                    runOnUiThread {
+                        status("تم إنشاء طلب الشحن " + intent?.optString("id") +
+                            ". أرسل المبلغ عبر " + (if (which == 0) "Sham Cash" else "NOWPayments") +
+                            " ثم أرسل رقم العملية إلى BODEX. الرصيد يضاف بعد التأكيد.")
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    private fun requestDirectPurchase(productId: String, quantity: Int) {
+        if (quantity < 1) { status("أدخل كمية GB صحيحة"); return }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("طريقة الدفع المباشر")
+            .setItems(arrayOf("Sham Cash", "NOWPayments — مراجعة يدوية")) { _, which ->
+                val provider = if (which == 0) "sham_cash" else "nowpayments"
+                api("حساب سعر الباقة وإنشاء طلب الدفع...") {
+                    val body = JSONObject().put("purpose", "purchase").put("provider", provider)
+                        .put("productId", productId).put("quantity", quantity)
+                    val result = BodexApi.call("/v1/payments/intents", "POST", token, body)
+                    val intent = result.optJSONObject("intent")
+                    runOnUiThread {
+                        status("طلب الدفع " + intent?.optString("id") + " • السعر $" +
+                            String.format("%.2f", (intent?.optLong("amountCents") ?: 0L) / 100.0) +
+                            ". أرسل المبلغ وأرسل رقم العملية إلى BODEX. تُنفذ الباقة بعد التحقق.")
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun buyPackage(productId: String, quantity: Int) {
