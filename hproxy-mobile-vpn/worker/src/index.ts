@@ -2,6 +2,7 @@ export interface D1Result { meta?: { changes?: number }; }
 export interface D1Statement {
   bind(...values: unknown[]): {
     first<T = any>(): Promise<T | null>;
+    all<T = any>(): Promise<{ results?: T[] }>;
     run(): Promise<D1Result>;
   };
 }
@@ -126,13 +127,6 @@ async function walletBalance(env: Env, userId: string): Promise<number> {
     "SELECT COALESCE(SUM(amount_cents),0) AS balance FROM wallet_transactions WHERE user_id = ?"
   ).bind(userId).first<{ balance: number }>();
   return Number(row?.balance || 0);
-}
-
-async function walletHistory(env: Env, userId: string): Promise<any[]> {
-  const rows = await env.DB.prepare(
-    "SELECT id,amount_cents,kind,source,reference,note,created_at FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50"
-  ).bind(userId).first<any[]>();
-  return Array.isArray(rows) ? rows : [];
 }
 
 async function addWalletEntry(env: Env, entry: {
@@ -303,8 +297,8 @@ export default {
           const balanceCents = await walletBalance(env,user.id);
           const history = await env.DB.prepare(
             "SELECT id,amount_cents,kind,source,reference,note,created_at FROM wallet_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50"
-          ).bind(user.id).first<any[]>();
-          return json({ok:true,balanceCents,transactions:Array.isArray(history)?history:[]});
+          ).bind(user.id).all<any>();
+          return json({ok:true,balanceCents,transactions:history.results || []});
         }
 
         if (url.pathname === "/v1/payments/intents" && request.method === "POST") {
@@ -459,8 +453,8 @@ export default {
       if (url.pathname === "/admin/payments" && request.method === "GET") {
         const rows = await env.DB.prepare(
           "SELECT p.*,u.email FROM payment_intents p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.created_at ASC LIMIT 100"
-        ).bind().first<any[]>();
-        return json({ok:true,payments:Array.isArray(rows)?rows:[]});
+        ).bind().all<any>();
+        return json({ok:true,payments:rows.results || []});
       }
       if (url.pathname === "/admin/payments/review" && request.method === "POST") {
         const input = await bodyJson(request);
@@ -482,6 +476,10 @@ export default {
             source:intent.provider,reference:`payment:${intentId}`,note:"Admin-confirmed customer top-up"});
         }
         if (decision === "confirm" && intent.purpose === "purchase") {
+          // Convert the verified direct payment into a one-use wallet credit;
+          // the normal order flow reserves/debits it and preserves one ledger path.
+          await addWalletEntry(env,{id:crypto.randomUUID(),userId:intent.user_id,amount:intent.amount_cents,kind:"credit",
+            source:intent.provider,reference:`direct-payment:${intentId}`,note:"Admin-confirmed direct package payment"});
           const placed = await placeSupplierOrder(env,intent.user_id,intent.product_id,intent.quantity,`pay_${intentId}`);
           return json({ok:true,status,order:placed});
         }
