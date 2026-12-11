@@ -199,6 +199,31 @@ export default {
           return json({ ok: true, user, profile, wallet });
         }
 
+        if (url.pathname === "/v1/proxy/resolve" && request.method === "GET") {
+          const host = (url.searchParams.get("host") || "").trim().toLowerCase().replace(/\\.$/, "");
+          if (!host || host.length > 253 || !/(^|\\.)hproxy\\.com$/.test(host) ||
+              !/^[a-z0-9.-]+$/.test(host)) {
+            return json({ ok: false, error: "Only HProxy gateway hostnames can be resolved" }, 400);
+          }
+          const dnsResponse = await fetch(
+            "https://cloudflare-dns.com/dns-query?name=" + encodeURIComponent(host) + "&type=A",
+            { headers: { accept: "application/dns-json" } }
+          );
+          if (!dnsResponse.ok) return json({ ok: false, error: "Gateway DNS lookup failed" }, 502);
+          const dns = await dnsResponse.json() as any;
+          const addresses = Array.isArray(dns?.Answer)
+            ? dns.Answer.filter((answer: any) => answer?.type === 1 && typeof answer.data === "string")
+                .map((answer: any) => answer.data)
+                .filter((ip: string) => /^\\d{1,3}(?:\\.\\d{1,3}){3}$/.test(ip) &&
+                  ip.split(".").every(part => Number(part) >= 0 && Number(part) <= 255) &&
+                  !/^(10\\.|127\\.|169\\.254\\.|192\\.168\\.|0\\.)/.test(ip) &&
+                  !/^172\\.(1[6-9]|2\\d|3[01])\\./.test(ip) &&
+                  !/^100\\.(6[4-9]|[7-9]\\d|1[01]\\d|12[0-7])\\./.test(ip))
+            : [];
+          if (!addresses.length) return json({ ok: false, error: "No public IPv4 address found for gateway" }, 502);
+          return json({ ok: true, host, addresses: Array.from(new Set(addresses)) });
+        }
+
         if (url.pathname === "/v1/store/products" && request.method === "GET") {
           const catalog = await hproxy(env, "/products");
           const products = items(catalog, "products").filter((p: any) =>
