@@ -45,14 +45,17 @@ The Worker now contains the first customer-facing storefront API:
 3. Set `HPROXY_API_KEY` and `ADMIN_TOKEN` as Worker secrets.
 4. Confirm `/admin/hproxy/status` reports `resellerApproved: true`; the key must carry `act_as_reseller_customer`.
 5. Connect a supported payment gateway (crypto and/or card) in HProxy's reseller dashboard and test a real low-value payment/refund.
-6. The Android app must be wired to this deployed API and tested on a physical Android device. The current app screen is still a disabled shell; it is not yet a customer-ready storefront or VPN client.
+6. Build Android with the deployed Worker URL: from `hproxy-mobile-vpn/android`, run `gradle assembleDebug -PbodexApiBaseUrl=https://YOUR-WORKER.workers.dev`. The API URL is compiled into the app; no supplier key is placed in the APK.
+7. Install and test on a physical Android device. Confirm login, live products, quote, crypto checkout (including HProxy's 402 payUrl path), paid order, plan balance, SOCKS5 line generation, gateway DNS bootstrap and full-device TCP routing.
+8. Keep release connection/sales disabled until device tests pass and the HProxy reseller/payment account is approved.
 
 ## Current implementation stage
 - Customer account and storefront Worker routes: implemented in source, not deployed.
 - D1 schema/migration: added, database not created or migrated.
 - HProxy reseller approval/payment gateway: not confirmed.
-- Android login, checkout, plan UI and live VPN connection: not yet integrated.
-- Native tunnel build previously succeeded, but there has been no physical-device routing, SOCKS5, DNS or leak test.
+- Android customer UI: sign-in/register, storefront, live quote, crypto order checkout, plans, GB display, SOCKS5 line generation, gateway DoH resolution and VPN start/stop controls added; not yet device-tested.
+- Android Worker base URL is a Gradle build property (`-PbodexApiBaseUrl=...`); default is deliberately a placeholder.
+- Native Hev TCP-only tunnel build previously succeeded; current integrated Android source is awaiting a fresh CI build and physical-device routing, SOCKS5, DNS and leak tests.
 - No supplier order or customer payment has been performed.
 
 ## Build path
