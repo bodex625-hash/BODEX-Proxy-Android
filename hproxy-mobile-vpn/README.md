@@ -11,7 +11,7 @@ This isolated project uses the standard HProxy API on the BODEX owner's account.
 - Each resulting plan is tagged with `bdx_<BODEX-user-id>`; customer plan listing and generation are filtered by that tag.
 - The HProxy API key remains only in the Cloudflare Worker secret store.
 
-**Important:** the current app does not yet contain a customer payment/top-up ledger. Therefore Worker sales are deliberately disabled unless `SALES_ENABLED=true` is set after customer payment and balance controls are implemented and tested. Do not enable this flag yet: otherwise a registered user could consume the shared BODEX supplier balance without paying BODEX.
+**Important:** the customer wallet ledger and manual payment-intent workflow are now present in source, but they have not been deployed or tested. Worker supplier sales remain deliberately disabled unless `SALES_ENABLED=true` is set after payment review, wallet accounting, supplier order reconciliation, and device tests pass. Do not enable this flag yet.
 
 ## Product and network policy
 
@@ -58,11 +58,11 @@ The standard API order endpoint documents wallet prepay as the default; `method:
 6. Test wallet credits, duplicate payment references, insufficient balances, direct purchase settlement, supplier failures/refunds, and ambiguous supplier responses. Keep `SALES_ENABLED` unset/false until those tests pass.
 7. Build Android with the deployed Worker URL: `gradle assembleDebug -PbodexApiBaseUrl=https://YOUR-WORKER.workers.dev`.
 8. Test a low-value supplier order from the BODEX owner wallet, plan labeling, customer isolation, balance/GB refresh, SOCKS5 generation, DNS and TCP-only VPN on a physical Android device.
-8. Do not enable sales or call the app customer-ready until payment, ownership, tunnel, DNS and leak tests pass.
+9. Do not enable sales or call the app customer-ready until payment, ownership, tunnel, DNS and leak tests pass.
 
 ## Current limitations
 
-- The standard owner-wallet purchase path is implemented in Worker source, but sales are gated off until BODEX-side customer payment/credit controls exist.
+- The standard owner-wallet purchase path and BODEX wallet/payment-intent source code are present, but sales are gated off pending deployment and end-to-end verification.
 - Plan tagging depends on the order response returning a plan identifier; verify this against a real low-value order before activation.
 - Worker is not deployed; D1 and secrets are not configured here.
 - Android debug build succeeded previously, but the latest Android source change needs a fresh CI build.
