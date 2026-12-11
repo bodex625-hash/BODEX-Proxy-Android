@@ -55,14 +55,13 @@ async function passwordHash(password: string, saltHex: string): Promise<string> 
 }
 
 async function hproxy(env: Env, path: string, options: {
-  method?: string; customerId?: string; body?: unknown; idempotencyKey?: string
+  method?: string; body?: unknown; idempotencyKey?: string
 } = {}): Promise<any> {
   if (!env.HPROXY_API_KEY) throw new Error("HProxy API key is not configured");
   const headers: Record<string, string> = {
     "X-API-Key": env.HPROXY_API_KEY,
     accept: "application/json"
   };
-  if (options.customerId) headers["X-Reseller-Customer-Id"] = options.customerId;
   if (options.body !== undefined) headers["content-type"] = "application/json";
   if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
   const response = await fetch(`https://hproxy.com/api/v1${path}`, {
@@ -183,20 +182,12 @@ export default {
       if (url.pathname.startsWith("/v1/")) {
         const session = await requireCustomer(request, env);
         if (!session) return json({ ok: false, error: "Authentication required" }, 401);
-        const { customerId: cid, user } = session;
+        const { user } = session;
 
         if (url.pathname === "/v1/account" && request.method === "GET") {
-          // First named reseller call creates the isolated HProxy customer; attach the identity.
-          await hproxy(env, "/customer/contact", {
-            method: "PUT",
-            customerId: cid,
-            body: { email: user.email, label: user.email }
-          });
-          const [profile, wallet] = await Promise.all([
-            hproxy(env, "/customer", { customerId: cid }),
-            hproxy(env, "/wallet", { customerId: cid })
-          ]);
-          return json({ ok: true, user, profile, wallet });
+          // All supplier purchases use the BODEX owner's HProxy account and wallet.
+          // Never expose the shared supplier wallet balance or account profile to customers.
+          return json({ ok: true, user, purchaseMode: "bodex_owner_wallet" });
         }
 
         if (url.pathname === "/v1/proxy/resolve" && request.method === "GET") {
@@ -251,7 +242,7 @@ export default {
           const input = await bodyJson(request);
           const productId = String(input.productId || "");
           const quantity = Number(input.quantity);
-          const method = input.method === "card" ? "card" : "crypto";
+          const method = "wallet";
           const requestId = String(input.requestId || "");
           if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000 ||
               !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
@@ -271,31 +262,36 @@ export default {
             return json({ ok: false, error: "HProxy did not return a valid server price" }, 502);
           }
           const result = await hproxy(env, "/orders", {
-            method: "POST", customerId: cid, idempotencyKey: requestId,
-            body: { product_id: productId, quantity, method, expected_amount_cents: expected }
+            method: "POST", idempotencyKey: requestId,
+            body: { product_id: productId, quantity, method: "wallet", expected_amount_cents: expected }
           });
           return json({ ok: true, order: result });
         }
 
         if (url.pathname === "/v1/store/orders" && request.method === "GET") {
-          const orders = await hproxy(env, "/orders?limit=50&offset=0", { customerId: cid });
+          const orders = await hproxy(env, "/orders?limit=50&offset=0");
           return json({ ok: true, orders });
         }
 
         const orderMatch = url.pathname.match(/^\/v1\/store\/orders\/([a-zA-Z0-9_-]{1,100})$/);
         if (orderMatch && request.method === "GET") {
-          const order = await hproxy(env, `/orders/${encodeURIComponent(orderMatch[1])}`, { customerId: cid });
+          const order = await hproxy(env, `/orders/${encodeURIComponent(orderMatch[1])}`);
           return json({ ok: true, order });
         }
 
         if (url.pathname === "/v1/plans" && request.method === "GET") {
-          const plans = await hproxy(env, "/plans?status=all", { customerId: cid });
+          const payload = await hproxy(env, "/plans?status=all");
+          const ownerLabel = `bdx_${user.id}`;
+          const plans = items(payload, "plans").filter((p: any) => p?.label === ownerLabel);
           return json({ ok: true, plans });
         }
 
         const planMatch = url.pathname.match(/^\/v1\/plans\/([a-zA-Z0-9_-]{1,100})$/);
         if (planMatch && request.method === "GET") {
-          const plan = await hproxy(env, `/plans/${encodeURIComponent(planMatch[1])}`, { customerId: cid });
+          const plan = await hproxy(env, `/plans/${encodeURIComponent(planMatch[1])}`);
+          if (plan?.label !== `bdx_${user.id}` && plan?.data?.label !== `bdx_${user.id}`) {
+            return json({ ok: false, error: "Plan not found for this BODEX account" }, 404);
+          }
           return json({ ok: true, plan });
         }
 
@@ -307,16 +303,16 @@ export default {
           if (!/^[A-Z]{2}$/.test(country) || (stickyMinutes !== undefined && (!Number.isInteger(stickyMinutes) || stickyMinutes < 3 || stickyMinutes > 1440))) {
             return json({ ok: false, error: "Invalid country or sticky duration" }, 400);
           }
-          const plan = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}`, { customerId: cid });
+          const plan = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}`);
           const catalog = await hproxy(env, "/products");
           const mobileProductIds = items(catalog, "products")
             .filter((p: any) => p?.family === "mobile" && p?.shape === "gateway_gb" && p?.delivery === "lines")
             .map((p: any) => p.id);
-          if (!plan?.productId || !mobileProductIds.includes(plan.productId)) {
+          if ((plan?.label !== `bdx_${user.id}` && plan?.data?.label !== `bdx_${user.id}`) || !plan?.productId || !mobileProductIds.includes(plan.productId)) {
             return json({ ok: false, error: "Only HProxy Mobile plans are supported" }, 400);
           }
           const generated = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}/generate`, {
-            method: "POST", customerId: cid,
+            method: "POST",
             body: { protocol: "socks5", country, ...(stickyMinutes ? { stickyMinutes } : {}) }
           });
           return json({ ok: true, generated });
@@ -332,7 +328,7 @@ export default {
       if (url.pathname === "/admin/hproxy/status") {
         const account = await hproxy(env, "/me");
         const scopes = Array.isArray(account?.scopes) ? account.scopes : [];
-        return json({ ok: true, supplier: "HProxy", scopes, resellerApproved: scopes.includes("act_as_reseller_customer") });
+        return json({ ok: true, supplier: "HProxy", scopes, accountMode: "standard_owner_wallet", resellerApprovalRequired: false, hasBuyScope: scopes.includes("buy") });
       }
       if (url.pathname === "/admin/hproxy/mobile-products") {
         const catalog = await hproxy(env, "/products");
