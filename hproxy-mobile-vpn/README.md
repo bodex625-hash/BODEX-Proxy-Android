@@ -27,13 +27,33 @@ Customer-isolated sales are not self-service through the API. Sign in to the HPr
 
 The reseller key must expose the `act_as_reseller_customer` scope. The earlier key scopes `buy` and `scrape` alone are not sufficient for isolated customer sales. The Worker `/admin/hproxy/status` endpoint checks the live `/me` scopes. Until approval and a reseller key are confirmed, this project remains diagnostics/catalog-only and must not create customer orders, credit, or customer records. HProxy's official instructions: https://hproxy.com/docs/proxy-api/reseller
 
+## Storefront API implementation
+The Worker now contains the first customer-facing storefront API:
+- `POST /v1/auth/register` and `POST /v1/auth/login`: email/password accounts, PBKDF2 password hashes and opaque 30-day bearer sessions.
+- `GET /v1/store/products`: active Mobile gateway-GB products only.
+- `GET /v1/store/quote?productId=...&quantity=...`: live HProxy price quote.
+- `POST /v1/store/orders`: server-validated Mobile product purchase with a mandatory idempotency key; accepts `crypto` or `card`. When the customer lacks credit, HProxy can return its configured hosted payment URL and automatically place the order after payment.
+- `GET /v1/store/orders`, `GET /v1/store/orders/{id}`: customer-scoped order history/status.
+- `GET /v1/plans`, `GET /v1/plans/{id}`: customer-scoped plans and remaining data.
+- `POST /v1/plans/{id}/generate`: generates SOCKS5 lines for a verified Mobile plan, with country and optional sticky duration.
+- Every supplier customer call uses a server-derived `X-Reseller-Customer-Id`; the app cannot choose another customer's identity.
+- D1 migration: `worker/migrations/0001_customer_accounts.sql`.
+
+## Deployment blockers (must be completed before sales)
+1. Create the Cloudflare D1 database and replace the placeholder `database_id` in `worker/wrangler.toml`.
+2. Apply migrations with `npx wrangler d1 migrations apply bodex-hproxy-mobile-db --remote`.
+3. Set `HPROXY_API_KEY` and `ADMIN_TOKEN` as Worker secrets.
+4. Confirm `/admin/hproxy/status` reports `resellerApproved: true`; the key must carry `act_as_reseller_customer`.
+5. Connect a supported payment gateway (crypto and/or card) in HProxy's reseller dashboard and test a real low-value payment/refund.
+6. The Android app must be wired to this deployed API and tested on a physical Android device. The current app screen is still a disabled shell; it is not yet a customer-ready storefront or VPN client.
+
 ## Current implementation stage
-- Isolated Worker source: added.
-- Official API contracts: documented against HProxy's current products, orders, plans and reseller docs.
-- Android UI shell: added; connection remains disabled.
-- Native TCP-only VPN tunnel: not yet built or packaged.
-- APK: not yet produced.
-- No deployment or supplier purchase has been performed.
+- Customer account and storefront Worker routes: implemented in source, not deployed.
+- D1 schema/migration: added, database not created or migrated.
+- HProxy reseller approval/payment gateway: not confirmed.
+- Android login, checkout, plan UI and live VPN connection: not yet integrated.
+- Native tunnel build previously succeeded, but there has been no physical-device routing, SOCKS5, DNS or leak test.
+- No supplier order or customer payment has been performed.
 
 ## Build path
 1. Configure `HPROXY_API_KEY` and `ADMIN_TOKEN` as Cloudflare Worker secrets.
