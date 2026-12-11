@@ -13,8 +13,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: bodex-production
-    steps:
+        steps:
       - uses: actions/checkout@v4
         with:
           ref: feature/bodex-hproxy-mobile-vpn
