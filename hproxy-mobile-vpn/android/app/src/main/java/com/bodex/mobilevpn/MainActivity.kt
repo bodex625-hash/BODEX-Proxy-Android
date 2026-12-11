@@ -5,7 +5,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -47,12 +46,12 @@ class MainActivity : Activity() {
             textSize = 20f
             setTextColor(Color.rgb(220, 178, 82))
             gravity = Gravity.CENTER
-            setPadding(0, dp(48), 0, dp(12))
+            setPadding(0, dp(40), 0, dp(12))
         }
         root.addView(status, matchWrap())
 
         val details = TextView(this).apply {
-            text = "المزوّد: HProxy Mobile\nالبروتوكول: SOCKS5\nالنظام: Android 10 وما فوق\n\nواجهة التطبيق المستقلة جاهزة كبداية. محرك VPN الأصلي واختبارات الاتصال لم تكتمل بعد، لذلك الاتصال معطّل حالياً حتى لا يظهر اتصال وهمي أو يتسرّب اتصال الجهاز خارج البروكسي."
+            text = "المزوّد: HProxy Mobile\nالبروتوكول: SOCKS5\nالنقل: TCP فقط\nUDP: محظور داخل النفق\nالنظام: Android 10 وما فوق\n\nلن نسمح بمرور UDP خارج النفق. محرك VPN الأصلي واختبارات منع التسريب لم تكتمل بعد، لذلك الاتصال معطّل حالياً."
             textSize = 15f
             setTextColor(Color.rgb(205, 205, 210))
             gravity = Gravity.CENTER
@@ -69,7 +68,7 @@ class MainActivity : Activity() {
         root.addView(connect, LinearLayout.LayoutParams(-1, dp(52)))
 
         val footer = TextView(this).apply {
-            text = "BODEX • HProxy only"
+            text = "BODEX • HProxy only • TCP only"
             textSize = 12f
             setTextColor(Color.rgb(130, 130, 135))
             gravity = Gravity.CENTER
