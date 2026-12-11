@@ -338,8 +338,8 @@ export default {
         if (url.pathname === "/v1/payment-intents" && request.method === "GET") {
           const rows = await env.DB.prepare(
             "SELECT id,purpose,provider,amount_cents,product_id,quantity,customer_reference,status,created_at,reviewed_at FROM payment_intents WHERE user_id=? ORDER BY created_at DESC LIMIT 30"
-          ).bind(user.id).first<any[]>();
-          return json({ok:true,intents:Array.isArray(rows)?rows:[]});
+          ).bind(user.id).all<any>();
+          return json({ok:true,intents:rows.results || []});
         }
 
         if (url.pathname === "/v1/account" && request.method === "GET") {
