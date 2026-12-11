@@ -49,12 +49,12 @@ class MainActivity : Activity() {
     private fun showAuth() {
         clearBody()
         root.addView(label("حساب BODEX", 20f, GOLD))
-        emailField = edit("البريد الإلكتروني")
-        emailField!!.inputType = 33
-        passField = edit("كلمة المرور — 10 أحرف على الأقل")
-        passField!!.inputType = 129
-        root.addView(emailField, lp())
-        root.addView(passField, lp())
+        val email = edit("البريد الإلكتروني").apply { inputType = 33 }
+        val password = edit("كلمة المرور — 10 أحرف على الأقل").apply { inputType = 129 }
+        emailField = email
+        passField = password
+        root.addView(email, lp())
+        root.addView(password, lp())
         addButton("تسجيل الدخول") { authenticate(false) }
         addButton("إنشاء حساب جديد", false) { authenticate(true) }
         status(if (BodexApi.BASE_URL.contains("YOUR-WORKER")) "عنوان Worker غير مضبوط في إعداد البناء" else "أدخل بيانات حسابك")
@@ -177,7 +177,12 @@ class MainActivity : Activity() {
         val t = token ?: return
         api("تحميل اشتراكاتك...") {
             val result = BodexApi.call("/v1/plans", token = t)
-            val plans = result.optJSONArray("plans") ?: JSONArray()
+            val planValue = result.opt("plans")
+            val plans = when (planValue) {
+                is JSONArray -> planValue
+                is JSONObject -> planValue.optJSONArray("plans") ?: planValue.optJSONArray("data") ?: JSONArray()
+                else -> JSONArray()
+            }
             runOnUiThread { showPlans(plans) }
         }
     }
