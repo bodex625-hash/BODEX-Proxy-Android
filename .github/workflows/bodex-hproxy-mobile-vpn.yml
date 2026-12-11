@@ -2,6 +2,11 @@ name: BODEX HProxy Mobile VPN Android
 
 on:
   workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "Deployed BODEX Worker URL (https://...)"
+        required: true
+        type: string
   push:
     branches:
       - feature/bodex-hproxy-mobile-vpn
