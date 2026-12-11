@@ -6,7 +6,7 @@ compatibility_date = "2026-12-11"
 # npx wrangler d1 create bodex-hproxy-mobile-db
 [[d1_databases]]
 binding = "DB"
-database_name = "bodex-hproxy-mobile-db"
+database_name = "bodex-hproxy-mobile-db-01"
 database_id = "REPLACE_WITH_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
