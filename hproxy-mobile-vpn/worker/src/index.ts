@@ -272,7 +272,11 @@ export default {
             return json({ ok: false, error: "Invalid country or sticky duration" }, 400);
           }
           const plan = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}`, { customerId: cid });
-          if (plan?.productId && !String(plan.productId).toLowerCase().includes("mobile")) {
+          const catalog = await hproxy(env, "/products");
+          const mobileProductIds = items(catalog, "products")
+            .filter((p: any) => p?.family === "mobile" && p?.shape === "gateway_gb" && p?.delivery === "lines")
+            .map((p: any) => p.id);
+          if (!plan?.productId || !mobileProductIds.includes(plan.productId)) {
             return json({ ok: false, error: "Only HProxy Mobile plans are supported" }, 400);
           }
           const generated = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}/generate`, {
