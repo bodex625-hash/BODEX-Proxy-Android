@@ -22,8 +22,10 @@ HProxy documents SOCKS5 generation for gateway plans, but its `udp: true` genera
 - Validate DNS behavior and leak prevention on a physical Android device before enabling the Connect button.
 - The current Android screen remains deliberately disabled until the native tunnel and tests are complete.
 
-## Reseller gate
-Customer-isolated sales require HProxy approval and a key with `act_as_reseller_customer`. The sample scopes `buy` and `scrape` are not sufficient. Until approval, this project only provides supplier diagnostics/catalog discovery; it does not create customer orders or credit.
+## Reseller approval and activation
+Customer-isolated sales are not self-service through the API. Sign in to the HProxy account that owns the current API key, open the **Reseller** section in the HProxy dashboard, and submit the partner application there. HProxy reviews applications manually and replies to the account email. After approval, the business dashboard and negotiated rate card are provisioned; create a dedicated reseller API key under **Storefront → API access** and store it as the Cloudflare Worker `HPROXY_API_KEY` secret. Never paste the key into the app, GitHub, or chat.
+
+The reseller key must expose the `act_as_reseller_customer` scope. The earlier key scopes `buy` and `scrape` alone are not sufficient for isolated customer sales. The Worker `/admin/hproxy/status` endpoint checks the live `/me` scopes. Until approval and a reseller key are confirmed, this project remains diagnostics/catalog-only and must not create customer orders, credit, or customer records. HProxy's official instructions: https://hproxy.com/docs/proxy-api/reseller
 
 ## Current implementation stage
 - Isolated Worker source: added.
