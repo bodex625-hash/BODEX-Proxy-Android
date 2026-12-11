@@ -126,8 +126,8 @@ class MainActivity : Activity() {
             qty.inputType = 2
             card.addView(qty, lp())
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val quote = button("السعر", false)
-            val buy = button("شراء", true)
+            val quote = button("السعر", false) {}
+            val buy = button("شراء", true) {}
             row.addView(quote, LinearLayout.LayoutParams(0, dp(46), 1f))
             row.addView(buy, LinearLayout.LayoutParams(0, dp(46), 1f))
             card.addView(row)
