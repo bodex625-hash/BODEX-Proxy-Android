@@ -1,0 +1,19 @@
+name = "bodex-hproxy-mobile-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-11"
+
+# Create the database, then replace the placeholder with its real ID:
+# npx wrangler d1 create bodex-hproxy-mobile-db
+[[d1_databases]]
+binding = "DB"
+database_name = "bodex-hproxy-mobile-db-01"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# Configure secrets separately:
+# npx wrangler secret put HPROXY_API_KEY
+# npx wrangler secret put ADMIN_TOKEN
+
+[vars]
+# Customer sales stay disabled until payment and device acceptance tests pass.
+SALES_ENABLED = "false"

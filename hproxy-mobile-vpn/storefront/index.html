@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090909"><meta name="description" content="BODEX Mobile Proxy Store">
+<title>BODEX | متجر البروكسيات</title>
+<style>
+:root{color-scheme:dark;--bg:#090909;--panel:#141414;--panel2:#1b1b1b;--gold:#d6ad55;--gold2:#f0d28c;--text:#f6f2e9;--muted:#a7a198;--line:#30291c;--red:#ff7373;--green:#78d6a1}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -10%,#3b2b10 0,transparent 35%),var(--bg);color:var(--text);font-family:Tahoma,Arial,sans-serif;min-height:100vh}
+button,input,select{font:inherit}button{cursor:pointer}.wrap{max-width:1120px;margin:auto;padding:22px}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;border-bottom:1px solid var(--line);padding:8px 0 20px}.brand{font-size:27px;font-weight:900;letter-spacing:2px;color:var(--gold)}.brand small{display:block;font-size:11px;color:var(--muted);letter-spacing:3px;margin-top:4px}.status{color:var(--muted);font-size:12px}.hero{padding:44px 0 28px;max-width:760px}.eyebrow{color:var(--gold);font-size:12px;letter-spacing:2px}.hero h1{font-size:clamp(30px,5vw,48px);margin:12px 0;line-height:1.25}.hero p{color:var(--muted);line-height:1.9;margin:0}.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}.card{background:linear-gradient(145deg,#191919,#101010);border:1px solid var(--line);border-radius:18px;padding:20px;box-shadow:0 12px 35px #0005}.span8{grid-column:span 8}.span4{grid-column:span 4}.span12{grid-column:span 12}.card h2,.card h3{margin:0 0 14px}.muted{color:var(--muted)}.field{display:flex;flex-direction:column;gap:7px;margin:12px 0}.field label{font-size:12px;color:var(--muted)}input,select{width:100%;background:#090909;border:1px solid #393124;border-radius:10px;color:var(--text);padding:13px;outline:none}input:focus,select:focus{border-color:var(--gold)}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}.btn{border:1px solid var(--gold);background:var(--gold);color:#15110a;padding:12px 16px;border-radius:11px;font-weight:800}.btn.secondary{background:transparent;color:var(--gold)}.btn:disabled{opacity:.4;cursor:not-allowed}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}.tab{background:#111;border:1px solid var(--line);color:var(--muted);border-radius:10px;padding:9px 13px}.tab.active{color:var(--gold);border-color:var(--gold)}.metric{font-size:26px;color:var(--gold);font-weight:800}.metric-label{font-size:12px;color:var(--muted);margin-top:5px}.product{border:1px solid var(--line);border-radius:13px;padding:15px;background:#101010;margin:10px 0}.product strong{color:var(--gold2)}.product .sub{font-size:12px;color:var(--muted);margin-top:6px}.notice{padding:13px;border-radius:11px;background:#211b10;border:1px solid #5b4722;color:#e8d3a5;font-size:13px;line-height:1.8}.error{color:var(--red)}.success{color:var(--green)}.hidden{display:none!important}.list{display:grid;gap:9px}.item{padding:12px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}.item small{display:block;color:var(--muted);margin-top:5px}.foot{padding:28px 0;color:#746d61;text-align:center;font-size:11px}.pill{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:5px 9px;color:var(--gold);font-size:11px}
+@media(max-width:760px){.span8,.span4{grid-column:span 12}.wrap{padding:15px}.hero{padding:30px 0 20px}.top{align-items:flex-start}.status{text-align:left}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top"><div class="brand">BODEX<small>MOBILE PROXY STORE</small></div><div class="status" id="topStatus">متجر البروكسيات الذكية</div></header>
+<section class="hero"><div class="eyebrow">4G / 5G MOBILE • SOCKS5</div><h1>اتصالك mobile proxy<br>بإدارة BODEX</h1><p>أنشئ حسابك، تصفّح باقات الموبايل المتاحة، وتابع رصيدك وطلباتك من لوحة واحدة. بيانات مزوّد الخدمة ومفاتيح الربط تبقى محمية داخل الخادم.</p></section>
+<div id="auth" class="grid">
+<section class="card span4"><h2>تسجيل الدخول</h2><form id="loginForm"><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" required autocomplete="email"></div><div class="field"><label>كلمة المرور</label><input name="password" type="password" required autocomplete="current-password"></div><button class="btn" type="submit">دخول إلى حسابي</button></form></section>
+<section class="card span4"><h2>إنشاء حساب جديد</h2><form id="registerForm"><div class="field"><label>البريد الإلكتروني</label><input name="email" type="email" required autocomplete="email"></div><div class="field"><label>كلمة المرور (10 أحرف على الأقل)</label><input name="password" type="password" minlength="10" required autocomplete="new-password"></div><button class="btn secondary" type="submit">إنشاء حساب</button></form></section>
+<section class="card span4"><h3>قبل البدء</h3><p class="muted" style="line-height:1.9;font-size:13px">يلزم بريد إلكتروني صالح وكلمة مرور قوية. لا تشارك رمز الجلسة مع أي شخص. عمليات الدفع اليدوية لا تُعتمد إلا بعد التحقق من وصول المبلغ.</p></section>
+</div>
+<main id="dashboard" class="hidden">
+<div class="row" style="align-items:center;justify-content:space-between;margin:10px 0 16px"><div><span class="pill">حساب BODEX</span><div id="userEmail" class="muted" style="margin-top:8px"></div></div><button class="btn secondary" id="logoutBtn">تسجيل الخروج</button></div>
+<div class="grid">
+<section class="card span4"><div class="metric" id="walletValue">—</div><div class="metric-label">رصيد محفظة BODEX</div></section>
+<section class="card span4"><div class="metric" id="planCount">—</div><div class="metric-label">خططك المرتبطة بالحساب</div></section>
+<section class="card span4"><div class="metric" id="orderCount">—</div><div class="metric-label">طلبات الدفع المسجلة</div></section>
+<section class="card span12">
+<div class="tabs"><button class="tab active" data-tab="store">المتجر</button><button class="tab" data-tab="wallet">المحفظة والدفع</button><button class="tab" data-tab="plans">خططي</button><button class="tab" data-tab="payments">سجل الدفع</button></div>
+<div id="panel-store">
+<h2>باقات Mobile 4G / 5G</h2><p class="muted">تظهر هنا المنتجات النشطة التي يتيحها المزوّد فعلياً. السعر النهائي يُطلب من الخادم.</p>
+<div id="products" class="list"><div class="muted">جارٍ تحميل المنتجات…</div></div>
+<div id="quoteBox" class="notice hidden" style="margin-top:12px"></div>
+</div>
+<div id="panel-wallet" class="hidden">
+<h2>طلب شحن رصيد</h2><div class="notice">الدفع حالياً قيد المراجعة اليدوية. لا يُضاف الرصيد عند إرسال الطلب؛ تتم الإضافة فقط بعد تحقق الإدارة من وصول المبلغ.</div>
+<form id="paymentForm"><div class="row"><div class="field"><label>وسيلة الدفع</label><select name="provider"><option value="sham_cash">Sham Cash</option><option value="nowpayments">NOWPayments</option></select></div><div class="field"><label>قيمة الشحن (بالدولار)</label><input name="amountUsd" type="number" min="1" max="1000000" step="0.01" placeholder="مثال: 5.00" required></div></div><div class="field"><label>رقم العملية أو مرجع الدفع (اختياري)</label><input name="customerReference" maxlength="120"></div><button class="btn" type="submit">إنشاء طلب شحن</button></form>
+<div id="paymentMessage" style="margin-top:12px"></div>
+</div>
+<div id="panel-plans" class="hidden"><h2>خططي</h2><div id="plans" class="list muted">لا توجد بيانات محمّلة.</div></div>
+<div id="panel-payments" class="hidden"><h2>طلبات الدفع</h2><div id="payments" class="list muted">لا توجد بيانات محمّلة.</div></div>
+</section>
+<section class="card span12"><div class="notice"><strong>حالة البيع:</strong> الشراء الفعلي معطّل حالياً أثناء اختبار الدفع وربط الخطط. يمكنك إنشاء الحساب واستعراض المنتجات وطلب شحن الرصيد، لكن لن يتم خصم رصيد أو إنشاء خطة قبل فتح البيع رسمياً بعد الاختبارات.</div></section>
+</div>
+</main>
+<div id="toast" role="status" style="margin-top:15px"></div>
+<footer class="foot">BODEX • Mobile Proxy Store • اتصال SOCKS5 عبر TCP فقط</footer>
+</div>
+<script>
+/* Set this to the deployed BODEX Worker URL before publishing the Pages site. */
+const API_BASE = "https://YOUR-WORKER.workers.dev";
+const $ = (id) => document.getElementById(id);
+let token = "";
+let currentUser = null;
+let productCache = [];
+const money = (cents) => (Number(cents || 0) / 100).toLocaleString("en-US",{style:"currency",currency:"USD"});
+function message(text, kind) { $("toast").className = kind || ""; $("toast").textContent = text || ""; }
+function api(path, options) {
+  const opts = options || {};
+  opts.headers = Object.assign({"content-type":"application/json"}, opts.headers || {});
+  if (token) opts.headers.authorization = "Bearer " + token;
+  return fetch(API_BASE + path, opts).then(async response => {
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || ("HTTP " + response.status));
+    return data;
+  });
+}
+function setSession(data) {
+  token = data.token;
+  currentUser = data.user;
+  localStorage.setItem("bodex_store_token", token);
+  localStorage.setItem("bodex_store_email", currentUser.email);
+  $("auth").classList.add("hidden");
+  $("dashboard").classList.remove("hidden");
+  $("userEmail").textContent = currentUser.email;
+  $("topStatus").textContent = "مرحباً بك في BODEX";
+  refreshAll();
+}
+function logout() {
+  token = ""; currentUser = null;
+  localStorage.removeItem("bodex_store_token");
+  localStorage.removeItem("bodex_store_email");
+  $("dashboard").classList.add("hidden");
+  $("auth").classList.remove("hidden");
+  $("topStatus").textContent = "متجر البروكسيات الذكية";
+  message("تم تسجيل الخروج.");
+}
+function formData(form) { return Object.fromEntries(new FormData(form).entries()); }
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { const d = await api("/v1/auth/login",{method:"POST",body:JSON.stringify(formData(e.currentTarget))}); setSession(d); message("تم تسجيل الدخول.","success"); }
+  catch(err) { message(err.message,"error"); }
+});
+$("registerForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  try { const d = await api("/v1/auth/register",{method:"POST",body:JSON.stringify(formData(e.currentTarget))}); setSession(d); message("تم إنشاء الحساب.","success"); }
+  catch(err) { message(err.message,"error"); }
+});
+$("logoutBtn").addEventListener("click",logout);
+document.querySelectorAll("[data-tab]").forEach(btn => btn.addEventListener("click",() => {
+  document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===btn));
+  ["store","wallet","plans","payments"].forEach(name=>$("panel-"+name).classList.toggle("hidden",name!==btn.dataset.tab));
+  if(btn.dataset.tab==="plans") loadPlans();
+  if(btn.dataset.tab==="payments") loadPayments();
+}));
+function productTitle(p) { return p.name || p.title || p.displayName || p.id || "Mobile package"; }
+function productDetail(p) { return [p.network,p.description,p.country,p.region].filter(Boolean).join(" • "); }
+async function loadProducts() {
+  const box=$("products"); box.textContent="جارٍ تحميل المنتجات…";
+  try {
+    const data=await api("/v1/store/products");
+    productCache=Array.isArray(data.products)?data.products:[];
+    box.innerHTML="";
+    if(!productCache.length){box.textContent="لا توجد باقات Mobile نشطة حالياً.";return;}
+    productCache.forEach(p=>{
+      const el=document.createElement("div");el.className="product";
+      const title=document.createElement("strong");title.textContent=productTitle(p);
+      const detail=document.createElement("div");detail.className="sub";detail.textContent=productDetail(p)||("معرّف المنتج: "+p.id);
+      const controls=document.createElement("div");controls.className="row";controls.style.marginTop="12px";
+      const qty=document.createElement("input");qty.type="number";qty.min=String(p.minQuantity||1);qty.max=String(p.maxQuantity||5000);qty.value=String(p.minQuantity||1);qty.setAttribute("aria-label","كمية GB");
+      const quote=document.createElement("button");quote.className="btn secondary";quote.textContent="احسب السعر";
+      quote.addEventListener("click",async()=>{
+        try {
+          const q=await api("/v1/store/quote?productId="+encodeURIComponent(p.id)+"&quantity="+encodeURIComponent(qty.value));
+          const amount=q.quote?.amountCents ?? q.quote?.data?.amountCents ?? q.quote?.amount ?? "غير متاح";
+          $("quoteBox").classList.remove("hidden");
+          $("quoteBox").textContent="السعر الذي أعاده الخادم: "+(Number.isFinite(Number(amount))?money(amount):String(amount))+". الشراء مغلق حالياً حتى اكتمال الاختبارات.";
+        } catch(err){message(err.message,"error");}
+      });
+      controls.append(qty,quote);el.append(title,detail,controls);box.append(el);
+    });
+  } catch(err){box.textContent="تعذّر تحميل المنتجات: "+err.message;}
+}
+async function loadWallet() {
+  try {const d=await api("/v1/wallet");$("walletValue").textContent=money(d.balanceCents);}
+  catch(err){$("walletValue").textContent="—";message(err.message,"error");}
+}
+async function loadPlans() {
+  const box=$("plans");box.textContent="جارٍ التحميل…";
+  try {
+    const d=await api("/v1/plans");const rows=Array.isArray(d.plans)?d.plans:[];
+    $("planCount").textContent=String(rows.length);box.innerHTML="";
+    if(!rows.length){box.textContent="لا توجد خطط مرتبطة بحسابك حالياً.";return;}
+    rows.forEach(p=>{const el=document.createElement("div");el.className="item";el.textContent=(p.label||"Mobile plan")+" • "+(p.status||p.state||"الحالة غير متاحة")+" • "+(p.id||p.planId||"");box.append(el);});
+  } catch(err){box.textContent=err.message;}
+}
+async function loadPayments() {
+  const box=$("payments");box.textContent="جارٍ التحميل…";
+  try {
+    const d=await api("/v1/payment-intents");const rows=Array.isArray(d.intents)?d.intents:[];
+    $("orderCount").textContent=String(rows.length);box.innerHTML="";
+    if(!rows.length){box.textContent="لا توجد طلبات دفع.";return;}
+    rows.forEach(p=>{const el=document.createElement("div");el.className="item";el.textContent=money(p.amount_cents)+" • "+p.provider+" • "+p.status;const sm=document.createElement("small");sm.textContent="رقم الطلب: "+p.id;el.append(sm);box.append(el);});
+  } catch(err){box.textContent=err.message;}
+}
+async function refreshAll(){await Promise.all([loadProducts(),loadWallet(),loadPlans(),loadPayments()]);}
+$("paymentForm").addEventListener("submit",async e=>{
+  e.preventDefault();$("paymentMessage").textContent="جارٍ إنشاء الطلب…";
+  const input=formData(e.currentTarget);input.amountCents=Math.round(Number(input.amountUsd)*100);delete input.amountUsd;
+  try {
+    const d=await api("/v1/payments/intents",{method:"POST",body:JSON.stringify(Object.assign({purpose:"topup"},input))});
+    $("paymentMessage").textContent="تم تسجيل طلب الدفع رقم "+d.intent.id+". الحالة: قيد التحقق اليدوي. لن يُضاف الرصيد حتى تؤكد الإدارة وصول المبلغ.";
+    $("paymentForm").reset();await loadPayments();
+  } catch(err){$("paymentMessage").textContent=err.message;}
+});
+(function init(){
+  if(API_BASE.includes("YOUR-WORKER")){message("يجب ضبط عنوان Worker الحقيقي في متغير API_BASE داخل index.html قبل نشر الموقع.","error");return;}
+  const saved=localStorage.getItem("bodex_store_token");
+  if(saved){token=saved;currentUser={email:localStorage.getItem("bodex_store_email")||""};$("auth").classList.add("hidden");$("dashboard").classList.remove("hidden");$("userEmail").textContent=currentUser.email;refreshAll().catch(()=>logout());}
+})();
+</script>
+</body></html>

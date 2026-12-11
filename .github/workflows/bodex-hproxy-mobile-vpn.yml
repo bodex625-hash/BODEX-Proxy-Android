@@ -1,0 +1,55 @@
+name: BODEX HProxy Mobile VPN Android
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "Deployed BODEX Worker URL (https://...)"
+        required: true
+        type: string
+  push:
+    branches:
+      - feature/bodex-hproxy-mobile-vpn
+    paths:
+      - "hproxy-mobile-vpn/android/**"
+      - "hproxy-mobile-vpn/scripts/**"
+      - ".github/workflows/bodex-hproxy-mobile-vpn.yml"
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+
+      - name: Install pinned Android SDK and NDK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+
+      - name: Prepare pinned Hev native source with BODEX TCP-only patch
+        run: bash hproxy-mobile-vpn/scripts/prepare-hev.sh
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build debug APK
+        working-directory: hproxy-mobile-vpn/android
+        env:
+          BODEX_API_BASE_URL: ${{ inputs.api_base_url || 'https://YOUR-WORKER.workers.dev' }}
+        run: gradle assembleDebug --stacktrace -PbodexApiBaseUrl="$BODEX_API_BASE_URL"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bodex-mobile-vpn-debug
+          path: hproxy-mobile-vpn/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
