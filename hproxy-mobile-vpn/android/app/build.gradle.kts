@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val bodexApiBaseUrl = providers.gradleProperty("bodexApiBaseUrl")
+    .orElse("https://YOUR-WORKER.workers.dev").get()
+
 android {
     namespace = "com.bodex.mobilevpn"
     compileSdk = 35
@@ -12,12 +15,18 @@ android {
         applicationId = "com.bodex.mobilevpn"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.2.0"
+        versionCode = 2
+        versionName = "0.3.0"
+
+        buildConfigField("String", "BODEX_API_BASE_URL", "\"$bodexApiBaseUrl\"")
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     externalNativeBuild {
