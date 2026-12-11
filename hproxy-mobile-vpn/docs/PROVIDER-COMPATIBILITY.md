@@ -7,8 +7,10 @@
 - The generator accepts `protocol: "socks5"`.
 - `udp: true` is explicitly documented as Residential Premium-only, not Mobile.
 
-## Consequence for BODEX
-The target implementation is Mobile SOCKS5 over Android VpnService. Treat this as TCP-only until HProxy support confirms otherwise. A VPN that forwards UDP directly to the physical network would leak traffic and is unacceptable. The tunnel must block unsupported UDP or use a provider-supported UDP path verified for the exact product.
+## Fixed BODEX transport policy
+BODEX Mobile VPN is TCP-only. UDP is blocked, not proxied, and never sent directly through the device's physical network. There is no UDP fallback.
+
+DNS must use a verified TCP-capable resolver path carried inside the VPN tunnel. If DNS cannot be handled without UDP leakage, connection must fail closed. Do not show a connected state until route ownership, DNS behavior, tunnel failure handling, and leak prevention have passed physical-device tests.
 
 ## Customer resale
 The reseller API requires account approval and `act_as_reseller_customer`. Without it, do not expose multi-customer purchases, balances, credit, or customer-specific order calls.
