@@ -1,10 +1,13 @@
-export interface D1Database {
-  prepare(query: string): {
-    bind(...values: unknown[]): {
-      first<T = any>(): Promise<T | null>;
-      run(): Promise<unknown>;
-    };
+export interface D1Result { meta?: { changes?: number }; }
+export interface D1Statement {
+  bind(...values: unknown[]): {
+    first<T = any>(): Promise<T | null>;
+    run(): Promise<D1Result>;
   };
+}
+export interface D1Database {
+  prepare(query: string): D1Statement;
+  batch<T = D1Result>(statements: D1Statement[]): Promise<T[]>;
 }
 
 export interface Env {
@@ -118,6 +121,105 @@ async function bodyJson(request: Request): Promise<any> {
   try { return await request.json(); } catch { throw Object.assign(new Error("Invalid JSON body"), { status: 400 }); }
 }
 
+async function walletBalance(env: Env, userId: string): Promise<number> {
+  const row = await env.DB.prepare(
+    "SELECT COALESCE(SUM(amount_cents),0) AS balance FROM wallet_transactions WHERE user_id = ?"
+  ).bind(userId).first<{ balance: number }>();
+  return Number(row?.balance || 0);
+}
+
+async function walletHistory(env: Env, userId: string): Promise<any[]> {
+  const rows = await env.DB.prepare(
+    "SELECT id,amount_cents,kind,source,reference,note,created_at FROM wallet_transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 50"
+  ).bind(userId).first<any[]>();
+  return Array.isArray(rows) ? rows : [];
+}
+
+async function addWalletEntry(env: Env, entry: {
+  id: string; userId: string; amount: number; kind: string; source: string; reference: string; note?: string
+}): Promise<boolean> {
+  const result = await env.DB.prepare(
+    "INSERT OR IGNORE INTO wallet_transactions (id,user_id,amount_cents,kind,source,reference,note,created_at) VALUES (?,?,?,?,?,?,?,?)"
+  ).bind(entry.id,entry.userId,entry.amount,entry.kind,entry.source,entry.reference,entry.note || null,Date.now()).run();
+  return Number(result?.meta?.changes || 0) === 1;
+}
+
+async function mobileProductAndQuote(env: Env, productId: string, quantity: number): Promise<{ product: any; cost: number }> {
+  const catalog = await hproxy(env, "/products");
+  const product = items(catalog, "products").find((p: any) =>
+    p?.id === productId && p?.family === "mobile" && p?.shape === "gateway_gb" &&
+    p?.delivery === "lines" && p?.state === "active"
+  );
+  if (!product || quantity < Number(product.minQuantity || 1) || quantity > Number(product.maxQuantity || 5000)) {
+    throw Object.assign(new Error("This Mobile package is not available"), { status: 400 });
+  }
+  const quote = await hproxy(env, `/products/${encodeURIComponent(productId)}/price?quantity=${quantity}`);
+  const cost = Number(quote?.amountCents ?? quote?.data?.amountCents);
+  if (!Number.isSafeInteger(cost) || cost < 1) throw Object.assign(new Error("HProxy did not return a valid server price"), { status: 502 });
+  return { product, cost };
+}
+
+async function placeSupplierOrder(env: Env, userId: string, productId: string, quantity: number, requestId: string): Promise<any> {
+  const prior = await env.DB.prepare("SELECT * FROM store_orders WHERE request_id = ?")
+    .bind(requestId).first<any>();
+  if (prior) {
+    if (prior.user_id !== userId) throw Object.assign(new Error("Order request ID conflict"), { status: 409 });
+    if (prior.status === "completed") return { order: prior.supplier_order_json ? JSON.parse(prior.supplier_order_json) : {}, planAssigned: Boolean(prior.plan_id), replay: true };
+    throw Object.assign(new Error("This order is already being processed or needs supplier reconciliation"), { status: 409 });
+  }
+  const { cost } = await mobileProductAndQuote(env, productId, quantity);
+  const now = Date.now();
+  const debitId = crypto.randomUUID();
+  const reservation = await env.DB.batch([
+    env.DB.prepare("INSERT INTO store_orders (request_id,user_id,product_id,quantity,cost_cents,status,created_at,updated_at) VALUES (?,?,?,?,?,'reserved',?,?)")
+      .bind(requestId,userId,productId,quantity,cost,now,now),
+    env.DB.prepare(
+      "INSERT INTO wallet_transactions (id,user_id,amount_cents,kind,source,reference,note,created_at) " +
+      "SELECT ?,?,-?,'debit','mobile_plan_purchase',?,?,? " +
+      "WHERE (SELECT COALESCE(SUM(amount_cents),0) FROM wallet_transactions WHERE user_id=?) >= ?"
+    ).bind(debitId,userId,cost,`order:${requestId}`,`HProxy Mobile ${quantity} GB`,now,userId,cost)
+  ]);
+  if (Number(reservation?.[1]?.meta?.changes || 0) !== 1) {
+    await env.DB.prepare("DELETE FROM store_orders WHERE request_id = ? AND status = 'reserved'").bind(requestId).run();
+    throw Object.assign(new Error("رصيد BODEX غير كافٍ لهذه الباقة"), { status: 402 });
+  }
+  await env.DB.prepare("UPDATE store_orders SET status='processing',updated_at=? WHERE request_id=?")
+    .bind(Date.now(),requestId).run();
+  let result: any;
+  try {
+    result = await hproxy(env, "/orders", {
+      method: "POST", idempotencyKey: requestId,
+      body: { product_id: productId, quantity, method: "wallet", expected_amount_cents: cost }
+    });
+  } catch (error: any) {
+    if (Number(error?.status) >= 400 && Number(error?.status) < 500) {
+      await addWalletEntry(env,{id:crypto.randomUUID(),userId,amount:cost,kind:"refund",source:"supplier_order_refund",reference:`refund:${requestId}`,note:"HProxy rejected the order"});
+      await env.DB.prepare("UPDATE store_orders SET status='failed',updated_at=? WHERE request_id=?").bind(Date.now(),requestId).run();
+    } else {
+      await env.DB.prepare("UPDATE store_orders SET status='supplier_unknown',updated_at=? WHERE request_id=?").bind(Date.now(),requestId).run();
+    }
+    throw error;
+  }
+  const planId = findPlanId(result);
+  if (!planId) {
+    await env.DB.prepare("UPDATE store_orders SET status='supplier_unknown',supplier_order_json=?,updated_at=? WHERE request_id=?")
+      .bind(JSON.stringify(result),Date.now(),requestId).run();
+    throw Object.assign(new Error("HProxy accepted the order but did not return a plan ID; admin reconciliation required"), { status: 502 });
+  }
+  try {
+    await hproxy(env, `/plans/${encodeURIComponent(planId)}`, {
+      method: "PATCH", body: { label: `bdx_${userId}` }
+    });
+  } catch (error) {
+    await env.DB.prepare("UPDATE store_orders SET status='supplier_unknown',supplier_order_json=?,plan_id=?,updated_at=? WHERE request_id=?")
+      .bind(JSON.stringify(result),planId,Date.now(),requestId).run();
+    throw Object.assign(new Error("Supplier order succeeded but customer ownership tagging failed; admin reconciliation required"), { status: 502 });
+  }
+  await env.DB.prepare("UPDATE store_orders SET status='completed',supplier_order_json=?,plan_id=?,updated_at=? WHERE request_id=?")
+    .bind(JSON.stringify(result),planId,Date.now(),requestId).run();
+  return { order: result, planAssigned: true, planId, costCents: cost };
+}
+
 async function issueSession(env: Env, userId: string): Promise<string> {
   const token = randomToken();
   const tokenHash = await digest(token);
@@ -197,6 +299,53 @@ export default {
         if (!session) return json({ ok: false, error: "Authentication required" }, 401);
         const { user } = session;
 
+        if (url.pathname === "/v1/wallet" && request.method === "GET") {
+          const balanceCents = await walletBalance(env,user.id);
+          const history = await env.DB.prepare(
+            "SELECT id,amount_cents,kind,source,reference,note,created_at FROM wallet_transactions WHERE user_id=? ORDER BY created_at DESC LIMIT 50"
+          ).bind(user.id).first<any[]>();
+          return json({ok:true,balanceCents,transactions:Array.isArray(history)?history:[]});
+        }
+
+        if (url.pathname === "/v1/payments/intents" && request.method === "POST") {
+          const input = await bodyJson(request);
+          const purpose = String(input.purpose || "");
+          const provider = String(input.provider || "");
+          if (!["topup","purchase"].includes(purpose) || !["sham_cash","nowpayments"].includes(provider)) {
+            return json({ok:false,error:"Invalid payment purpose or provider"},400);
+          }
+          let amount = Number(input.amountCents);
+          let productId: string | null = null;
+          let quantity: number | null = null;
+          if (purpose === "purchase") {
+            productId = String(input.productId || "");
+            quantity = Number(input.quantity);
+            if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000) {
+              return json({ok:false,error:"Invalid Mobile package"},400);
+            }
+            const priced = await mobileProductAndQuote(env,productId,quantity);
+            amount = priced.cost;
+          }
+          if (!Number.isSafeInteger(amount) || amount < 100 || amount > 100000000) {
+            return json({ok:false,error:"Payment amount is outside allowed limits"},400);
+          }
+          const id = crypto.randomUUID().replace(/-/g,"");
+          const reference = String(input.customerReference || "").trim().slice(0,120) || null;
+          await env.DB.prepare(
+            "INSERT INTO payment_intents (id,user_id,purpose,provider,amount_cents,product_id,quantity,customer_reference,status,created_at) VALUES (?,?,?,?,?,?,?,?, 'pending',?)"
+          ).bind(id,user.id,purpose,provider,amount,productId,quantity,reference,Date.now()).run();
+          return json({ok:true,intent:{id,purpose,provider,amountCents:amount,status:"pending"},
+            instructions:provider==="sham_cash"?"أرسل المبلغ إلى وسيلة Sham Cash المعتمدة لدى BODEX، ثم احتفظ برقم العملية.":"أكمل الدفع وفق تعليمات NOWPayments التي يزودك بها BODEX، ثم احتفظ بمعرّف العملية.",
+            verification:"manual_admin_review"},201);
+        }
+
+        if (url.pathname === "/v1/payment-intents" && request.method === "GET") {
+          const rows = await env.DB.prepare(
+            "SELECT id,purpose,provider,amount_cents,product_id,quantity,customer_reference,status,created_at,reviewed_at FROM payment_intents WHERE user_id=? ORDER BY created_at DESC LIMIT 30"
+          ).bind(user.id).first<any[]>();
+          return json({ok:true,intents:Array.isArray(rows)?rows:[]});
+        }
+
         if (url.pathname === "/v1/account" && request.method === "GET") {
           // All supplier purchases use the BODEX owner's HProxy account and wallet.
           // Never expose the shared supplier wallet balance or account profile to customers.
@@ -252,45 +401,15 @@ export default {
         }
 
         if (url.pathname === "/v1/store/orders" && request.method === "POST") {
-          if (env.SALES_ENABLED !== "true") {
-            return json({ ok: false, error: "BODEX sales are disabled until customer payment and balance controls are configured" }, 503);
-          }
+          if (env.SALES_ENABLED !== "true") return json({ok:false,error:"BODEX sales are disabled until payment controls are tested"},503);
           const input = await bodyJson(request);
           const productId = String(input.productId || "");
           const quantity = Number(input.quantity);
           const requestId = String(input.requestId || "");
           if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000 ||
-              !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
-            return json({ ok: false, error: "Invalid order details" }, 400);
-          }
-          const catalog = await hproxy(env, "/products");
-          const product = items(catalog, "products").find((p: any) =>
-            p?.id === productId && p?.family === "mobile" && p?.shape === "gateway_gb" && p?.delivery === "lines" && p?.state === "active"
-          );
-          if (!product || quantity < Number(product.minQuantity || 1) || quantity > Number(product.maxQuantity || 5000)) {
-            return json({ ok: false, error: "This Mobile package is not available" }, 400);
-          }
-          // Never trust a price supplied by the APK. Quote the exact SKU/quantity server-side.
-          const quote = await hproxy(env, `/products/${encodeURIComponent(productId)}/price?quantity=${quantity}`);
-          const expected = Number(quote?.amountCents ?? quote?.data?.amountCents);
-          if (!Number.isSafeInteger(expected) || expected < 1) {
-            return json({ ok: false, error: "HProxy did not return a valid server price" }, 502);
-          }
-          const result = await hproxy(env, "/orders", {
-            method: "POST", idempotencyKey: requestId,
-            body: { product_id: productId, quantity, method: "wallet", expected_amount_cents: expected }
-          });
-          // The supplier charges the BODEX owner's wallet. Tag the resulting plan
-          // with the authenticated BODEX user so it is never shown to another buyer.
-          const planId = findPlanId(result);
-          let planAssigned = false;
-          if (planId) {
-            await hproxy(env, `/plans/${encodeURIComponent(planId)}`, {
-              method: "PATCH", body: { label: `bdx_${user.id}` }
-            });
-            planAssigned = true;
-          }
-          return json({ ok: true, order: result, planAssigned });
+              !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) return json({ok:false,error:"Invalid order details"},400);
+          const placed = await placeSupplierOrder(env,user.id,productId,quantity,requestId);
+          return json({ok:true,...placed});
         }
 
         if (url.pathname === "/v1/plans" && request.method === "GET") {
@@ -337,6 +456,51 @@ export default {
 
       if (!url.pathname.startsWith("/admin/")) return json({ error: "Not found" }, 404);
       if (!authorized(request, env)) return json({ error: "Unauthorized" }, 401);
+      if (url.pathname === "/admin/payments" && request.method === "GET") {
+        const rows = await env.DB.prepare(
+          "SELECT p.*,u.email FROM payment_intents p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.created_at ASC LIMIT 100"
+        ).bind().first<any[]>();
+        return json({ok:true,payments:Array.isArray(rows)?rows:[]});
+      }
+      if (url.pathname === "/admin/payments/review" && request.method === "POST") {
+        const input = await bodyJson(request);
+        const intentId = String(input.intentId || "");
+        const decision = String(input.decision || "");
+        const note = String(input.note || "").slice(0,500);
+        if (!/^[a-f0-9]{32}$/.test(intentId) || !["confirm","reject"].includes(decision)) {
+          return json({ok:false,error:"Invalid payment review"},400);
+        }
+        const intent = await env.DB.prepare("SELECT * FROM payment_intents WHERE id=?").bind(intentId).first<any>();
+        if (!intent) return json({ok:false,error:"Payment intent not found"},404);
+        if (intent.status !== "pending") return json({ok:false,error:"Payment intent already reviewed"},409);
+        const status = decision === "confirm" ? "confirmed" : "rejected";
+        const changed = await env.DB.prepare("UPDATE payment_intents SET status=?,admin_note=?,reviewed_at=? WHERE id=? AND status='pending'")
+          .bind(status,note,Date.now(),intentId).run();
+        if (Number(changed?.meta?.changes || 0) !== 1) return json({ok:false,error:"Payment intent already reviewed"},409);
+        if (decision === "confirm" && intent.purpose === "topup") {
+          await addWalletEntry(env,{id:crypto.randomUUID(),userId:intent.user_id,amount:intent.amount_cents,kind:"credit",
+            source:intent.provider,reference:`payment:${intentId}`,note:"Admin-confirmed customer top-up"});
+        }
+        if (decision === "confirm" && intent.purpose === "purchase") {
+          const placed = await placeSupplierOrder(env,intent.user_id,intent.product_id,intent.quantity,`pay_${intentId}`);
+          return json({ok:true,status,order:placed});
+        }
+        return json({ok:true,status});
+      }
+      if (url.pathname === "/admin/wallet/credit" && request.method === "POST") {
+        const input = await bodyJson(request);
+        const userId = String(input.userId || "");
+        const amount = Number(input.amountCents);
+        const reference = String(input.reference || "").trim();
+        if (!/^[a-f0-9]{32}$/.test(userId) || !Number.isSafeInteger(amount) || amount < 1 ||
+            !/^[a-zA-Z0-9_-]{6,100}$/.test(reference)) return json({ok:false,error:"Invalid wallet credit"},400);
+        const userExists = await env.DB.prepare("SELECT id FROM users WHERE id=?").bind(userId).first();
+        if (!userExists) return json({ok:false,error:"Customer not found"},404);
+        const added = await addWalletEntry(env,{id:crypto.randomUUID(),userId,amount,kind:"credit",source:"admin_manual",
+          reference:`admin:${reference}`,note:String(input.note || "").slice(0,300)});
+        if (!added) return json({ok:false,error:"This credit reference was already used"},409);
+        return json({ok:true,balanceCents:await walletBalance(env,userId)});
+      }
       if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
       if (url.pathname === "/admin/hproxy/status") {
