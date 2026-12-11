@@ -79,6 +79,22 @@ async function hproxy(env: Env, path: string, options: {
   return payload;
 }
 
+function findPlanId(value: any, depth = 0): string | null {
+  if (!value || typeof value !== "object" || depth > 5) return null;
+  if (typeof value.planId === "string") return value.planId;
+  if (typeof value.plan_id === "string") return value.plan_id;
+  if (value.plan && typeof value.plan.id === "string") return value.plan.id;
+  if (value.data && typeof value.data.planId === "string") return value.data.planId;
+  if (value.data && typeof value.data.plan_id === "string") return value.data.plan_id;
+  for (const key of Object.keys(value)) {
+    if (key === "plan" || key === "data" || key === "order") {
+      const found = findPlanId(value[key], depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 function items(payload: any, key: string): any[] {
   if (Array.isArray(payload)) return payload;
   if (Array.isArray(payload?.[key])) return payload[key];
@@ -265,7 +281,17 @@ export default {
             method: "POST", idempotencyKey: requestId,
             body: { product_id: productId, quantity, method: "wallet", expected_amount_cents: expected }
           });
-          return json({ ok: true, order: result });
+          // The supplier charges the BODEX owner's wallet. Tag the resulting plan
+          // with the authenticated BODEX user so it is never shown to another buyer.
+          const planId = findPlanId(result);
+          let planAssigned = false;
+          if (planId) {
+            await hproxy(env, `/plans/${encodeURIComponent(planId)}`, {
+              method: "PATCH", body: { label: `bdx_${user.id}` }
+            });
+            planAssigned = true;
+          }
+          return json({ ok: true, order: result, planAssigned });
         }
 
         if (url.pathname === "/v1/store/orders" && request.method === "GET") {
@@ -329,6 +355,10 @@ export default {
         const account = await hproxy(env, "/me");
         const scopes = Array.isArray(account?.scopes) ? account.scopes : [];
         return json({ ok: true, supplier: "HProxy", scopes, accountMode: "standard_owner_wallet", resellerApprovalRequired: false, hasBuyScope: scopes.includes("buy") });
+      }
+      if (url.pathname === "/admin/hproxy/wallet") {
+        const wallet = await hproxy(env, "/wallet");
+        return json({ ok: true, wallet });
       }
       if (url.pathname === "/admin/hproxy/mobile-products") {
         const catalog = await hproxy(env, "/products");
