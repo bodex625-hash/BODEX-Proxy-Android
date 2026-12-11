@@ -52,7 +52,7 @@ The standard API order endpoint documents wallet prepay as the default; `method:
 
 A manual GitHub Actions workflow is available at `.github/workflows/deploy-bodex-hproxy-mobile-worker.yml`. It applies D1 migrations, installs the HProxy and admin secrets, and deploys the Worker. Customer sales remain disabled.
 
-Before running it, create the D1 database once in the same Cloudflare account and add these GitHub Actions secrets to the `bodex-production` environment (or repository secrets if that environment is not used):
+Before running it, create the D1 database once in the same Cloudflare account and add these GitHub Actions repository secrets:
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_API_TOKEN` (Workers Scripts edit + D1 edit permissions)
 - `BODEX_D1_DATABASE_ID` (the ID returned when creating `bodex-hproxy-mobile-db`)
