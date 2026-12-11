@@ -1,14 +1,15 @@
 export interface D1Result { meta?: { changes?: number }; }
+export interface D1PreparedStatement {
+  first<T = any>(): Promise<T | null>;
+  all<T = any>(): Promise<{ results?: T[] }>;
+  run(): Promise<D1Result>;
+}
 export interface D1Statement {
-  bind(...values: unknown[]): {
-    first<T = any>(): Promise<T | null>;
-    all<T = any>(): Promise<{ results?: T[] }>;
-    run(): Promise<D1Result>;
-  };
+  bind(...values: unknown[]): D1PreparedStatement;
 }
 export interface D1Database {
   prepare(query: string): D1Statement;
-  batch<T = D1Result>(statements: D1Statement[]): Promise<T[]>;
+  batch<T = D1Result>(statements: D1PreparedStatement[]): Promise<T[]>;
 }
 
 export interface Env {
