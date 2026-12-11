@@ -102,7 +102,7 @@ needle = """static jlongArray native_get_stats (JNIEnv *env, jobject thiz);
 
 static JNINativeMethod native_methods[] = {
 """
-replacement = """static jboolean native_get_stats (JNIEnv *env, jobject thiz);
+replacement = """static jlongArray native_get_stats (JNIEnv *env, jobject thiz);
 static jboolean native_set_vpn_service (JNIEnv *env, jclass klass,
                                         jobject service);
 
