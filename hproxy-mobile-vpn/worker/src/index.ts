@@ -293,17 +293,6 @@ export default {
           return json({ ok: true, order: result, planAssigned });
         }
 
-        if (url.pathname === "/v1/store/orders" && request.method === "GET") {
-          const orders = await hproxy(env, "/orders?limit=50&offset=0");
-          return json({ ok: true, orders });
-        }
-
-        const orderMatch = url.pathname.match(/^\/v1\/store\/orders\/([a-zA-Z0-9_-]{1,100})$/);
-        if (orderMatch && request.method === "GET") {
-          const order = await hproxy(env, `/orders/${encodeURIComponent(orderMatch[1])}`);
-          return json({ ok: true, order });
-        }
-
         if (url.pathname === "/v1/plans" && request.method === "GET") {
           const payload = await hproxy(env, "/plans?status=all");
           const ownerLabel = `bdx_${user.id}`;
