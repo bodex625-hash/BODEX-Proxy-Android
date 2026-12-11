@@ -87,10 +87,8 @@ class MainActivity : Activity() {
     private fun showDashboard(account: JSONObject) {
         clearBody()
         val email = account.optJSONObject("user")?.optString("email") ?: ""
-        val wallet = account.optJSONObject("wallet")
-        val cents = wallet?.optDouble("balanceCents", 0.0) ?: 0.0
         root.addView(label("مرحباً " + email, 16f, Color.WHITE))
-        root.addView(label("الرصيد: $" + String.format("%.2f", cents / 100.0), 15f, GOLD))
+        root.addView(label("شراء الباقات يتم من رصيد BODEX لدى HProxy", 14f, GOLD))
         addButton("شراء باقة HProxy Mobile") { loadProducts() }
         addButton("اشتراكاتي واستهلاك GB") { loadPlans() }
         addButton("تسجيل الخروج", false) {
@@ -152,17 +150,13 @@ class MainActivity : Activity() {
 
     private fun buyPackage(productId: String, quantity: Int) {
         val body = JSONObject().put("productId", productId).put("quantity", quantity)
-            .put("method", "crypto").put("requestId", "bdx_" + UUID.randomUUID().toString().replace("-", ""))
+            .put("method", "wallet").put("requestId", "bdx_" + UUID.randomUUID().toString().replace("-", ""))
         api("إنشاء طلب الشراء...") {
             try {
                 val result = BodexApi.call("/v1/store/orders", "POST", token, body)
                 val order = result.optJSONObject("order") ?: result
-                val url = order.optString("payUrl")
-                if (url.startsWith("https://")) runOnUiThread {
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-                }
                 runOnUiThread {
-                    status("تم إرسال الطلب. الحالة: " + order.optString("status", "قيد المعالجة"))
+                    status("تم الشراء من رصيد BODEX. الحالة: " + order.optString("status", "قيد المعالجة"))
                     loadPlans()
                 }
             } catch (e: ApiException) {
