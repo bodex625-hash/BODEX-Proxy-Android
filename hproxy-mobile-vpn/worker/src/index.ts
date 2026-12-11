@@ -10,6 +10,7 @@ export interface D1Database {
 export interface Env {
   HPROXY_API_KEY: string;
   ADMIN_TOKEN: string;
+  SALES_ENABLED?: string;
   DB: D1Database;
 }
 
@@ -136,14 +137,10 @@ async function currentUser(request: Request, env: Env): Promise<{ id: string; em
   return row || null;
 }
 
-function customerId(userId: string): string {
-  return `bdx_${userId.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 58)}`;
-}
-
 async function requireCustomer(request: Request, env: Env) {
   const user = await currentUser(request, env);
   if (!user) return null;
-  return { user, customerId: customerId(user.id) };
+  return { user };
 }
 
 export default {
@@ -255,10 +252,12 @@ export default {
         }
 
         if (url.pathname === "/v1/store/orders" && request.method === "POST") {
+          if (env.SALES_ENABLED !== "true") {
+            return json({ ok: false, error: "BODEX sales are disabled until customer payment and balance controls are configured" }, 503);
+          }
           const input = await bodyJson(request);
           const productId = String(input.productId || "");
           const quantity = Number(input.quantity);
-          const method = "wallet";
           const requestId = String(input.requestId || "");
           if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000 ||
               !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
@@ -354,7 +353,7 @@ export default {
       if (url.pathname === "/admin/hproxy/status") {
         const account = await hproxy(env, "/me");
         const scopes = Array.isArray(account?.scopes) ? account.scopes : [];
-        return json({ ok: true, supplier: "HProxy", scopes, accountMode: "standard_owner_wallet", resellerApprovalRequired: false, hasBuyScope: scopes.includes("buy") });
+        return json({ ok: true, supplier: "HProxy", scopes, accountMode: "standard_owner_wallet", resellerApprovalRequired: false, hasBuyScope: scopes.includes("buy"), salesEnabled: env.SALES_ENABLED === "true" });
       }
       if (url.pathname === "/admin/hproxy/wallet") {
         const wallet = await hproxy(env, "/wallet");
