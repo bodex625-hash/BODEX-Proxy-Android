@@ -98,7 +98,7 @@ if needle not in s:
     raise SystemExit("Hev JNI globals insertion point not found")
 s = s.replace(needle, replacement, 1)
 
-needle = """static jboolean native_get_stats (JNIEnv *env, jobject thiz);
+needle = """static jlongArray native_get_stats (JNIEnv *env, jobject thiz);
 
 static JNINativeMethod native_methods[] = {
 """
