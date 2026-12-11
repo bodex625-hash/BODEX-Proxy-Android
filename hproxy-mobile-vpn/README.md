@@ -21,6 +21,19 @@ This isolated project uses the standard HProxy API on the BODEX owner's account.
 - Country/sticky controls must follow the live product and plan capabilities, not assumptions.
 - Full-device routing uses Android VpnService. DNS and fail-closed behavior still require physical-device leak tests.
 
+## BODEX wallet and payment workflow
+
+- D1 migration `0002_bodex_wallet.sql` creates an append-only customer wallet ledger, payment intents, and supplier order records.
+- `GET /v1/wallet`: customer-only balance and transaction history.
+- `POST /v1/payments/intents`: creates a pending top-up or direct-package payment request using `sham_cash` or `nowpayments`. Purchase intents are priced again by the Worker; client-supplied prices are ignored.
+- `GET /v1/payment-intents`: customer's own payment requests.
+- Admin `GET /admin/payments`: pending payment review queue.
+- Admin `POST /admin/payments/review`: confirm or reject a payment. A confirmed top-up credits the wallet; a confirmed direct purchase runs the normal supplier order path.
+- Admin `POST /admin/wallet/credit`: audited manual wallet credit with a unique reference.
+- Wallet-funded supplier orders reserve customer balance in the D1 transaction batch before calling HProxy. Definite supplier 4xx rejection is refunded; ambiguous supplier outcomes remain locked for reconciliation to avoid double-spending.
+- The app currently records payment requests and waits for admin confirmation. **NOWPayments checkout creation/webhooks are not integrated yet**; NOWPayments intents require an operator to verify the payment in the provider dashboard before confirming. Sham Cash is also manually verified.
+- No payment method, receipt, or customer "I paid" button can credit a wallet by itself. Never confirm a payment until the funds are independently verified.
+
 ## API implementation
 
 - `POST /v1/auth/register`, `POST /v1/auth/login`: BODEX accounts and hashed sessions.
@@ -38,12 +51,13 @@ The standard API order endpoint documents wallet prepay as the default; `method:
 ## Deployment and acceptance
 
 1. Create the Cloudflare D1 database and set its ID in `worker/wrangler.toml`.
-2. Apply the existing migration: `npx wrangler d1 migrations apply bodex-hproxy-mobile-db --remote`.
+2. Apply all migrations, including the wallet ledger: `npx wrangler d1 migrations apply bodex-hproxy-mobile-db --remote`.
 3. Set Worker secrets `HPROXY_API_KEY` and `ADMIN_TOKEN`. The HProxy key needs the standard `buy` scope; reseller approval and `act_as_reseller_customer` are not required for this owner-wallet model.
 4. Deploy the Worker and verify `/admin/hproxy/status` and `/admin/hproxy/wallet`.
-5. Implement BODEX customer payment collection/store credit and server-side payment verification. Keep `SALES_ENABLED` unset/false until that is complete.
-6. Build Android with the deployed Worker URL: `gradle assembleDebug -PbodexApiBaseUrl=https://YOUR-WORKER.workers.dev`.
-7. Test a low-value supplier order from the BODEX owner wallet, plan labeling, customer isolation, balance/GB refresh, SOCKS5 generation, DNS and TCP-only VPN on a physical Android device.
+5. Configure the real Sham Cash payment instructions and implement NOWPayments checkout creation plus signed IPN/webhook verification before calling its payments "automated". Until then, review both provider intents manually in the relevant payment account, and only then use `/admin/payments/review`.
+6. Test wallet credits, duplicate payment references, insufficient balances, direct purchase settlement, supplier failures/refunds, and ambiguous supplier responses. Keep `SALES_ENABLED` unset/false until those tests pass.
+7. Build Android with the deployed Worker URL: `gradle assembleDebug -PbodexApiBaseUrl=https://YOUR-WORKER.workers.dev`.
+8. Test a low-value supplier order from the BODEX owner wallet, plan labeling, customer isolation, balance/GB refresh, SOCKS5 generation, DNS and TCP-only VPN on a physical Android device.
 8. Do not enable sales or call the app customer-ready until payment, ownership, tunnel, DNS and leak tests pass.
 
 ## Current limitations
