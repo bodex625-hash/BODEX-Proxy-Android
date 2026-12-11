@@ -86,3 +86,24 @@ Then run Actions → Deploy BODEX HProxy Mobile Worker → Run workflow. Do not 
 - https://hproxy.com/docs/proxy-api/products
 - https://hproxy.com/docs/proxy-api/orders
 - https://hproxy.com/docs/proxy-api/plans
+
+
+## Customer storefront (Cloudflare Pages)
+
+A standalone Arabic-first responsive storefront is in `storefront/index.html`. It uses the existing customer API and does not contain the HProxy API key or admin token.
+
+### Publish the storefront
+
+1. In `storefront/index.html`, replace `https://YOUR-WORKER.workers.dev` in `API_BASE` with the deployed BODEX Worker URL (the public customer API URL, not an admin URL).
+2. Create a Cloudflare Pages project connected to this repository.
+3. Set the production branch to `feature/bodex-hproxy-mobile-vpn`, root directory to `hproxy-mobile-vpn/storefront`, build command to none, and output directory to `.`.
+4. Deploy the Pages project. The Pages domain is the customer-facing BODEX store.
+
+The Worker now returns permissive CORS headers for the JSON customer API so the Pages origin can call it. The API uses bearer-token sessions and does not rely on browser cookies.
+
+### Current storefront limitations
+
+- The storefront supports account registration/login, active Mobile product listing, server-side quote lookup, wallet balance, payment-intent creation, payment-intent history, and customer plan listing.
+- Payment intents are still manual-review requests. The storefront does not claim that Sham Cash or NOWPayments has been automatically verified.
+- Purchasing and direct fulfillment remain disabled by the Worker `SALES_ENABLED=false` gate. Do not enable it until payment verification, supplier order reconciliation, plan ownership isolation, and Android SOCKS5/TCP leak tests pass.
+- Before opening the store publicly, replace the generic payment instructions with verified BODEX payment details and add rate limiting / abuse controls to account endpoints.
