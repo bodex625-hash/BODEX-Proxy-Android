@@ -58,6 +58,21 @@ async function hproxyGet(env: Env, endpoint: string): Promise<any> {
   return body;
 }
 
+function listFrom(payload: any, key: string): any[] {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.[key])) return payload[key];
+  if (Array.isArray(payload?.data)) return payload.data;
+  if (Array.isArray(payload?.data?.[key])) return payload.data[key];
+  return [];
+}
+
+function hproxyError(error: unknown): Response {
+  return json({
+    ok: false,
+    error: error instanceof Error ? error.message : "HProxy API request failed"
+  }, 502);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -70,26 +85,7 @@ export default {
       if (!isAdmin(request, env)) return json({ error: "Unauthorized" }, 401);
       if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
-
-
-      if (url.pathname === "/admin/hproxy/products") {
-        try {
-          const data = await hproxyGet(env, "/products");
-          return json({ ok: true, data });
-        } catch (error) {
-          return json({ ok: false, error: error instanceof Error ? error.message : "HProxy API request failed" }, 502);
-        }
-      }
-
-      if (url.pathname === "/admin/hproxy/plans") {
-        try {
-          const data = await hproxyGet(env, "/plans?status=all");
-          return json({ ok: true, data });
-        } catch (error) {
-          return json({ ok: false, error: error instanceof Error ? error.message : "HProxy API request failed" }, 502);
-        }
-      }
-
+      // HProxy diagnostics are read-only. No orders or customer balances are changed here.
       if (url.pathname === "/admin/hproxy/status") {
         if (!env.HPROXY_API_KEY) {
           return json({ error: "HPROXY_API_KEY is not configured on the server" }, 503);
@@ -103,13 +99,37 @@ export default {
             scopes: Array.isArray(account?.scopes) ? account.scopes : []
           });
         } catch (error) {
-          return json({
-            ok: false,
-            error: error instanceof Error ? error.message : "HProxy API request failed"
-          }, 502);
+          return hproxyError(error);
         }
       }
 
+      if (url.pathname === "/admin/hproxy/products" ||
+          url.pathname === "/admin/hproxy/mobile-products") {
+        try {
+          const payload = await hproxyGet(env, "/products");
+          const products = listFrom(payload, "products");
+          const mobileOnly = url.pathname.endsWith("/mobile-products");
+          return json({
+            ok: true,
+            products: mobileOnly
+              ? products.filter((product: any) => product?.family === "mobile")
+              : products
+          });
+        } catch (error) {
+          return hproxyError(error);
+        }
+      }
+
+      if (url.pathname === "/admin/hproxy/plans") {
+        try {
+          const payload = await hproxyGet(env, "/plans?status=all");
+          return json({ ok: true, plans: listFrom(payload, "plans") });
+        } catch (error) {
+          return hproxyError(error);
+        }
+      }
+
+      // Preserve the existing Proxy-Seller integration unchanged.
       if (url.pathname === "/admin/seller/status") {
         if (!env.PROXY_SELLER_API_KEY) {
           return json({ error: "Proxy-Seller API key is not configured on the server" }, 503);

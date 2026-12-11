@@ -1,34 +1,37 @@
-# BODEX Mobile VPN — HProxy integration branch
+# BODEX Mobile VPN — HProxy integration
 
-This branch adapts the existing Android VPN project to HProxy Mobile per-GB.
+## Safety and current stage
+- This is a development branch. Do not deploy it to the live Worker until its bindings and existing routes are checked against the live deployment.
+- The existing Proxy-Seller `/admin/seller/status` route and `PROXY_SELLER_API_KEY` binding are retained.
+- HProxy endpoints in this branch are read-only diagnostics. They do not buy proxies, credit customers, or generate credentials.
+- No Android APK is produced by this branch yet. The HevSocks5Tunnel native libraries still need to be built and packaged for supported Android ABIs, then tested on a physical Android 10 device.
 
-## Current implementation stage
-- Existing Android app and VPN service are preserved.
-- Existing HevSocks5Tunnel JNI contract is present, but the native .so files are not yet built or packaged. Therefore this repository is **not yet a working VPN release**.
-- Cloudflare Worker has read-only HProxy diagnostics for account, catalog, and owned plans.
-- HProxy API keys remain server-side as the `HPROXY_API_KEY` secret.
-- No HProxy purchase, reseller impersonation, or credential delivery is enabled in this stage.
+## HProxy read-only routes
+All routes require `Authorization: Bearer <ADMIN_TOKEN>`:
+- `GET /admin/hproxy/status` — calls the documented `GET /me`.
+- `GET /admin/hproxy/products` — returns the complete catalog from `GET /products`.
+- `GET /admin/hproxy/mobile-products` — filters that catalog by the documented `family: "mobile"` field.
+- `GET /admin/hproxy/plans` — calls `GET /plans?status=all`.
 
-## Cloudflare setup
-Set secrets:
-- `ADMIN_TOKEN`
-- `HPROXY_API_KEY`
+The API key stays server-side in the `HPROXY_API_KEY` secret. Never put it in Android app code or browser JavaScript.
 
-Deploy the Worker, then call these routes with `Authorization: Bearer <ADMIN_TOKEN>`:
-- `GET /admin/hproxy/status`
-- `GET /admin/hproxy/products`
-- `GET /admin/hproxy/plans`
+## Mobile product selection
+Do not hardcode a product id or infer product type from its display name. Inspect the live Mobile catalog response:
+- For a per-GB gateway that delivers proxy lines, confirm `family: "mobile"`, `shape: "gateway_gb"` and `delivery: "lines"` before using the plan/generate workflow.
+- A dedicated mobile-address product has a different shape and delivery flow; it is not interchangeable with a per-GB gateway plan.
+- Read the product's `howTo` and live price endpoint before any order implementation.
 
-The products endpoint is the source of truth for the exact Mobile per-GB product ID and current catalog properties. Do not guess product IDs or prices.
+## Reseller gate
+The Reseller API is available only after HProxy approves the account and issues a key with `act_as_reseller_customer`. The previously shown example scopes `buy` and `scrape` do not demonstrate that approval. Do not send `X-Reseller-Customer-Id` or implement customer-isolated purchases until the account has that permission.
 
-## Next engineering gates
-1. Confirm the account's Mobile per-GB product appears in the live catalog.
-2. Verify the personal plan can generate SOCKS5 lines with the desired country and sticky-session setting.
-3. Build and package HevSocks5Tunnel native libraries for armeabi-v7a and arm64-v8a from the pinned upstream source.
-4. Test TCP, DNS, UDP ASSOCIATE, IPv4/IPv6 leak behavior, reconnect, and Android 10 on a physical device.
-5. Only after reseller approval, add `X-Reseller-Customer-Id`, customer-isolated orders, idempotency, pricing, and usage reconciliation.
+## Next engineering work
+1. Confirm the exact Mobile per-GB product and its live order/generation instructions.
+2. Confirm the account can generate Mobile SOCKS5 lines and whether the required sticky/rotation controls are supported by that product.
+3. Build and package HevSocks5Tunnel native libraries for `armeabi-v7a` and `arm64-v8a`.
+4. Implement the Android `VpnService` tunnel and test TCP, DNS, UDP behavior, IPv4/IPv6 leaks, reconnect and Android 10.
+5. Only after reseller approval, implement customer isolation, idempotent orders, customer credit, payment reconciliation and usage reporting.
 
-## Official HProxy API references
+## Official HProxy references
 - https://hproxy.com/docs/proxy-api/products
 - https://hproxy.com/docs/proxy-api/orders
 - https://hproxy.com/docs/proxy-api/plans
