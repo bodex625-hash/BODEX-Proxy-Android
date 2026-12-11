@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DEST="$ROOT/hproxy-mobile-vpn/android/app/src/main/jni/hev-socks5-tunnel"
 TMP="$(mktemp -d)"
 HEV_COMMIT="74a76b9eca60f34b72f333f8664d353a0c9adf20"
