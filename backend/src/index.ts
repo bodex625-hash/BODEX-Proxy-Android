@@ -71,6 +71,25 @@ export default {
       if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
 
 
+
+      if (url.pathname === "/admin/hproxy/products") {
+        try {
+          const data = await hproxyGet(env, "/products");
+          return json({ ok: true, data });
+        } catch (error) {
+          return json({ ok: false, error: error instanceof Error ? error.message : "HProxy API request failed" }, 502);
+        }
+      }
+
+      if (url.pathname === "/admin/hproxy/plans") {
+        try {
+          const data = await hproxyGet(env, "/plans?status=all");
+          return json({ ok: true, data });
+        } catch (error) {
+          return json({ ok: false, error: error instanceof Error ? error.message : "HProxy API request failed" }, 502);
+        }
+      }
+
       if (url.pathname === "/admin/hproxy/status") {
         if (!env.HPROXY_API_KEY) {
           return json({ error: "HPROXY_API_KEY is not configured on the server" }, 503);
