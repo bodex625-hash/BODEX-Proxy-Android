@@ -48,6 +48,19 @@ This isolated project uses the standard HProxy API on the BODEX owner's account.
 
 The standard API order endpoint documents wallet prepay as the default; `method: "wallet"` makes that intent explicit. HProxy plan labels are metadata that persist in plan reads and webhooks.
 
+## Automated Cloudflare deployment
+
+A manual GitHub Actions workflow is available at `.github/workflows/deploy-bodex-hproxy-mobile-worker.yml`. It applies D1 migrations, installs the HProxy and admin secrets, and deploys the Worker. Customer sales remain disabled.
+
+Before running it, create the D1 database once in the same Cloudflare account and add these GitHub Actions secrets to the `bodex-production` environment (or repository secrets if that environment is not used):
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN` (Workers Scripts edit + D1 edit permissions)
+- `BODEX_D1_DATABASE_ID` (the ID returned when creating `bodex-hproxy-mobile-db`)
+- `HPROXY_API_KEY` (standard HProxy API key with buy scope)
+- `BODEX_ADMIN_TOKEN` (long random admin token)
+
+Then run Actions → Deploy BODEX HProxy Mobile Worker → Run workflow. Do not paste any of these secrets into chat or commit them to the repository. The workflow intentionally does not enable sales.
+
 ## Deployment and acceptance
 
 1. Create the Cloudflare D1 database and set its ID in `worker/wrangler.toml`.
