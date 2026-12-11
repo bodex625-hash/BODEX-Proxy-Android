@@ -181,28 +181,28 @@ class MainActivity : Activity() {
             inputType = 8194
             setTextColor(Color.WHITE)
         }
+        fun createRequest(provider: String) {
+            val value = amount.text.toString().trim().toDoubleOrNull()
+            if (value == null || value < 1.0 || value > 1000000.0) {
+                status("أدخل مبلغاً صحيحاً لا يقل عن دولار واحد")
+                return
+            }
+            api("إنشاء طلب شحن...") {
+                val body = JSONObject().put("purpose", "topup").put("provider", provider)
+                    .put("amountCents", (value * 100).toLong())
+                val result = BodexApi.call("/v1/payments/intents", "POST", token, body)
+                val intent = result.optJSONObject("intent")
+                runOnUiThread {
+                    status("تم إنشاء طلب الشحن " + intent?.optString("id") +
+                        ". أرسل المبلغ عبر " + provider + " ثم أرسل رقم العملية إلى BODEX. الرصيد يضاف بعد التأكيد.")
+                }
+            }
+        }
         android.app.AlertDialog.Builder(this)
             .setTitle("شحن محفظة BODEX")
             .setView(amount)
-            .setItems(arrayOf("Sham Cash", "NOWPayments — مراجعة يدوية")) { _, which ->
-                val value = amount.text.toString().trim().toDoubleOrNull()
-                if (value == null || value < 1.0 || value > 1000000.0) {
-                    status("أدخل مبلغاً صحيحاً لا يقل عن دولار واحد")
-                    return@setItems
-                }
-                val cents = (value * 100).toLong()
-                val provider = if (which == 0) "sham_cash" else "nowpayments"
-                api("إنشاء طلب شحن...") {
-                    val body = JSONObject().put("purpose", "topup").put("provider", provider).put("amountCents", cents)
-                    val result = BodexApi.call("/v1/payments/intents", "POST", token, body)
-                    val intent = result.optJSONObject("intent")
-                    runOnUiThread {
-                        status("تم إنشاء طلب الشحن " + intent?.optString("id") +
-                            ". أرسل المبلغ عبر " + (if (which == 0) "Sham Cash" else "NOWPayments") +
-                            " ثم أرسل رقم العملية إلى BODEX. الرصيد يضاف بعد التأكيد.")
-                    }
-                }
-            }
+            .setPositiveButton("Sham Cash") { _, _ -> createRequest("sham_cash") }
+            .setNeutralButton("NOWPayments") { _, _ -> createRequest("nowpayments") }
             .setNegativeButton("إلغاء", null)
             .show()
     }
