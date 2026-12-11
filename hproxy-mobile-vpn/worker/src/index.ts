@@ -304,7 +304,7 @@ export default {
           const input = await bodyJson(request);
           const country = String(input.country || "").toUpperCase();
           const stickyMinutes = input.stickyMinutes === null || input.stickyMinutes === undefined ? undefined : Number(input.stickyMinutes);
-          if (!/^[A-Z]{2}$/.test(country) || (stickyMinutes !== undefined && (!Number.isInteger(stickyMinutes) || stickyMinutes < 1 || stickyMinutes > 1440))) {
+          if (!/^[A-Z]{2}$/.test(country) || (stickyMinutes !== undefined && (!Number.isInteger(stickyMinutes) || stickyMinutes < 3 || stickyMinutes > 1440))) {
             return json({ ok: false, error: "Invalid country or sticky duration" }, 400);
           }
           const plan = await hproxy(env, `/plans/${encodeURIComponent(generateMatch[1])}`, { customerId: cid });
