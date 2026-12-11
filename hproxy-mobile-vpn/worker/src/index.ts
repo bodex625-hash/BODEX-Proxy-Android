@@ -473,18 +473,32 @@ export default {
           return json({ok:false,error:"Direct package fulfillment is disabled until acceptance tests pass"},503);
         }
         const status = decision === "confirm" ? "confirmed" : "rejected";
-        const changed = await env.DB.prepare("UPDATE payment_intents SET status=?,admin_note=?,reviewed_at=? WHERE id=? AND status='pending'")
-          .bind(status,note,Date.now(),intentId).run();
-        if (Number(changed?.meta?.changes || 0) !== 1) return json({ok:false,error:"Payment intent already reviewed"},409);
-        if (decision === "confirm" && intent.purpose === "topup") {
-          await addWalletEntry(env,{id:crypto.randomUUID(),userId:intent.user_id,amount:intent.amount_cents,kind:"credit",
-            source:intent.provider,reference:`payment:${intentId}`,note:"Admin-confirmed customer top-up"});
+        // Commit the payment state and its wallet credit atomically. If the Worker
+        // is interrupted, a confirmed payment can never be left without its credit.
+        const creditReference = intent.purpose === "topup"
+          ? `payment:${intentId}`
+          : `direct-payment:${intentId}`;
+        const creditNote = intent.purpose === "topup"
+          ? "Admin-confirmed customer top-up"
+          : "Admin-confirmed direct package payment";
+        const statements = [
+          env.DB.prepare("UPDATE payment_intents SET status=?,admin_note=?,reviewed_at=? WHERE id=? AND status='pending'")
+            .bind(status,note,Date.now(),intentId)
+        ];
+        if (decision === "confirm") {
+          statements.push(env.DB.prepare(
+            "INSERT OR IGNORE INTO wallet_transactions (id,user_id,amount_cents,kind,source,reference,note,created_at) " +
+            "VALUES (?,?,?,'credit',?,?,?,?)"
+          ).bind(crypto.randomUUID(),intent.user_id,intent.amount_cents,intent.provider,creditReference,creditNote,Date.now()));
+        }
+        const committed = await env.DB.batch(statements);
+        if (Number(committed?.[0]?.meta?.changes || 0) !== 1) {
+          return json({ok:false,error:"Payment intent already reviewed"},409);
         }
         if (decision === "confirm" && intent.purpose === "purchase") {
-          // Convert the verified direct payment into a one-use wallet credit;
-          // the normal order flow reserves/debits it and preserves one ledger path.
-          await addWalletEntry(env,{id:crypto.randomUUID(),userId:intent.user_id,amount:intent.amount_cents,kind:"credit",
-            source:intent.provider,reference:`direct-payment:${intentId}`,note:"Admin-confirmed direct package payment"});
+          // The verified direct payment is credited atomically above. The normal
+          // order path reserves/debits it; on supplier failure it remains refundable
+          // as wallet balance or an explicit supplier-order refund.
           const placed = await placeSupplierOrder(env,intent.user_id,intent.product_id,intent.quantity,`pay_${intentId}`);
           return json({ok:true,status,order:placed});
         }
