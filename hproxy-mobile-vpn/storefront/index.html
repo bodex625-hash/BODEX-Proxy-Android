@@ -35,7 +35,7 @@ button,input,select{font:inherit}button{cursor:pointer}.wrap{max-width:1120px;ma
 </div>
 <div id="panel-wallet" class="hidden">
 <h2>طلب شحن رصيد</h2><div class="notice">الدفع حالياً قيد المراجعة اليدوية. لا يُضاف الرصيد عند إرسال الطلب؛ تتم الإضافة فقط بعد تحقق الإدارة من وصول المبلغ.</div>
-<form id="paymentForm"><div class="row"><div class="field"><label>وسيلة الدفع</label><select name="provider"><option value="sham_cash">Sham Cash</option><option value="nowpayments">NOWPayments</option></select></div><div class="field"><label>قيمة الشحن (بالسنت USD)</label><input name="amountCents" type="number" min="100" max="100000000" step="1" placeholder="مثال: 500" required></div></div><div class="field"><label>رقم العملية أو مرجع الدفع (اختياري)</label><input name="customerReference" maxlength="120"></div><button class="btn" type="submit">إنشاء طلب شحن</button></form>
+<form id="paymentForm"><div class="row"><div class="field"><label>وسيلة الدفع</label><select name="provider"><option value="sham_cash">Sham Cash</option><option value="nowpayments">NOWPayments</option></select></div><div class="field"><label>قيمة الشحن (بالدولار)</label><input name="amountUsd" type="number" min="1" max="1000000" step="0.01" placeholder="مثال: 5.00" required></div></div><div class="field"><label>رقم العملية أو مرجع الدفع (اختياري)</label><input name="customerReference" maxlength="120"></div><button class="btn" type="submit">إنشاء طلب شحن</button></form>
 <div id="paymentMessage" style="margin-top:12px"></div>
 </div>
 <div id="panel-plans" class="hidden"><h2>خططي</h2><div id="plans" class="list muted">لا توجد بيانات محمّلة.</div></div>
@@ -157,7 +157,7 @@ async function loadPayments() {
 async function refreshAll(){await Promise.all([loadProducts(),loadWallet(),loadPlans(),loadPayments()]);}
 $("paymentForm").addEventListener("submit",async e=>{
   e.preventDefault();$("paymentMessage").textContent="جارٍ إنشاء الطلب…";
-  const input=formData(e.currentTarget);input.amountCents=Number(input.amountCents);
+  const input=formData(e.currentTarget);input.amountCents=Math.round(Number(input.amountUsd)*100);delete input.amountUsd;
   try {
     const d=await api("/v1/payments/intents",{method:"POST",body:JSON.stringify(Object.assign({purpose:"topup"},input))});
     $("paymentMessage").textContent="تم تسجيل طلب الدفع رقم "+d.intent.id+". الحالة: قيد التحقق اليدوي. لن يُضاف الرصيد حتى تؤكد الإدارة وصول المبلغ.";
