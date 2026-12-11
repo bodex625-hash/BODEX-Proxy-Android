@@ -186,6 +186,12 @@ export default {
         const { customerId: cid, user } = session;
 
         if (url.pathname === "/v1/account" && request.method === "GET") {
+          // First named reseller call creates the isolated HProxy customer; attach the identity.
+          await hproxy(env, "/customer/contact", {
+            method: "PUT",
+            customerId: cid,
+            body: { email: user.email, label: user.email }
+          });
           const [profile, wallet] = await Promise.all([
             hproxy(env, "/customer", { customerId: cid }),
             hproxy(env, "/wallet", { customerId: cid })
@@ -221,10 +227,9 @@ export default {
           const productId = String(input.productId || "");
           const quantity = Number(input.quantity);
           const method = input.method === "card" ? "card" : "crypto";
-          const expected = Number(input.expectedAmountCents);
           const requestId = String(input.requestId || "");
           if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000 ||
-              !Number.isInteger(expected) || expected < 1 || !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
+              !/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) {
             return json({ ok: false, error: "Invalid order details" }, 400);
           }
           const catalog = await hproxy(env, "/products");
@@ -233,6 +238,12 @@ export default {
           );
           if (!product || quantity < Number(product.minQuantity || 1) || quantity > Number(product.maxQuantity || 5000)) {
             return json({ ok: false, error: "This Mobile package is not available" }, 400);
+          }
+          // Never trust a price supplied by the APK. Quote the exact SKU/quantity server-side.
+          const quote = await hproxy(env, `/products/${encodeURIComponent(productId)}/price?quantity=${quantity}`);
+          const expected = Number(quote?.amountCents ?? quote?.data?.amountCents);
+          if (!Number.isSafeInteger(expected) || expected < 1) {
+            return json({ ok: false, error: "HProxy did not return a valid server price" }, 502);
           }
           const result = await hproxy(env, "/orders", {
             method: "POST", customerId: cid, idempotencyKey: requestId,
