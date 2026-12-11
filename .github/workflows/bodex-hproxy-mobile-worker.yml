@@ -1,0 +1,25 @@
+name: BODEX HProxy Mobile Worker TypeScript
+
+on:
+  push:
+    branches:
+      - feature/bodex-hproxy-mobile-vpn
+    paths:
+      - "hproxy-mobile-vpn/worker/**"
+      - ".github/workflows/bodex-hproxy-mobile-worker.yml"
+  pull_request:
+    paths:
+      - "hproxy-mobile-vpn/worker/**"
+      - ".github/workflows/bodex-hproxy-mobile-worker.yml"
+  workflow_dispatch:
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Type-check Worker
+        run: npx --yes --package typescript@5.7.3 tsc --noEmit -p hproxy-mobile-vpn/worker/tsconfig.json
