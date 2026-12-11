@@ -42,7 +42,7 @@ class BodexVpnService : VpnService() {
         val port = intent.getIntExtra(EXTRA_PORT, 0)
         val username = intent.getStringExtra(EXTRA_USERNAME).orEmpty()
         val password = intent.getStringExtra(EXTRA_PASSWORD).orEmpty()
-        if (host.isBlank() || port !in 1..65535 || username.isBlank() != password.isBlank()) {
+        if (!isIpLiteral(host) || port !in 1..65535 || username.isBlank() != password.isBlank()) {
             stopSelf()
             return Service.START_NOT_STICKY
         }
@@ -71,26 +71,28 @@ class BodexVpnService : VpnService() {
         val descriptor = builder.establish() ?: return false
         tun = descriptor
 
-        val config = """
-            tunnel:
-              mtu: 1500
-              ipv4: 198.18.0.1
-              ipv6: 'fc00::1'
-              icmp: 'off'
-            socks5:
-              address: ${yaml(host)}
-              port: $port
-              username: ${yaml(username)}
-              password: ${yaml(password)}
-            mapdns:
-              address: 198.18.0.2
-              port: 53
-              network: 100.64.0.0
-              netmask: 255.192.0.0
-              cache-size: 10000
-            misc:
-              log-level: warn
-        """.trimIndent()
+        val config = buildString {
+            appendLine("tunnel:")
+            appendLine("  mtu: 1500")
+            appendLine("  ipv4: 198.18.0.1")
+            appendLine("  ipv6: 'fc00::1'")
+            appendLine("  icmp: 'off'")
+            appendLine("socks5:")
+            appendLine("  address: ${yaml(host)}")
+            appendLine("  port: $port")
+            if (username.isNotBlank()) {
+                appendLine("  username: ${yaml(username)}")
+                appendLine("  password: ${yaml(password)}")
+            }
+            appendLine("mapdns:")
+            appendLine("  address: 198.18.0.2")
+            appendLine("  port: 53")
+            appendLine("  network: 100.64.0.0")
+            appendLine("  netmask: 255.192.0.0")
+            appendLine("  cache-size: 10000")
+            appendLine("misc:")
+            appendLine("  log-level: warn")
+        }
 
         val configFile = File(cacheDir, "bodex-hev-tcp.yml")
         try {
@@ -134,6 +136,18 @@ class BodexVpnService : VpnService() {
         try { tun?.close() } catch (_: Exception) {}
         tun = null
         started = false
+    }
+
+    private fun isIpLiteral(host: String): Boolean {
+        if (!host.matches(Regex("^[0-9a-fA-F:.]+$")) || !(host.contains('.') || host.contains(':'))) {
+            return false
+        }
+        return try {
+            java.net.InetAddress.getByName(host)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun yaml(value: String): String = "'" + value.replace("'", "''") + "'"
