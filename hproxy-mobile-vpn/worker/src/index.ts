@@ -313,6 +313,7 @@ export default {
           let productId: string | null = null;
           let quantity: number | null = null;
           if (purpose === "purchase") {
+            if (env.SALES_ENABLED !== "true") return json({ok:false,error:"Direct package sales are not enabled yet"},503);
             productId = String(input.productId || "");
             quantity = Number(input.quantity);
             if (!/^[a-zA-Z0-9_-]{1,80}$/.test(productId) || !Number.isInteger(quantity) || quantity < 1 || quantity > 5000) {
@@ -468,6 +469,9 @@ export default {
         const intent = await env.DB.prepare("SELECT * FROM payment_intents WHERE id=?").bind(intentId).first<any>();
         if (!intent) return json({ok:false,error:"Payment intent not found"},404);
         if (intent.status !== "pending") return json({ok:false,error:"Payment intent already reviewed"},409);
+        if (decision === "confirm" && intent.purpose === "purchase" && env.SALES_ENABLED !== "true") {
+          return json({ok:false,error:"Direct package fulfillment is disabled until acceptance tests pass"},503);
+        }
         const status = decision === "confirm" ? "confirmed" : "rejected";
         const changed = await env.DB.prepare("UPDATE payment_intents SET status=?,admin_note=?,reviewed_at=? WHERE id=? AND status='pending'")
           .bind(status,note,Date.now(),intentId).run();
