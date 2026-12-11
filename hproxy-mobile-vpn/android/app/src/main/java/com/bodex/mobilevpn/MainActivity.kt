@@ -211,6 +211,7 @@ class MainActivity : Activity() {
                 val cc = country.text.toString().trim().uppercase()
                 val mins = sticky.text.toString().toIntOrNull()
                 if (!cc.matches(Regex("[A-Z]{2}"))) { status("رمز الدولة يجب أن يكون حرفين"); return@button }
+                if (mins != null && mins !in 3..1440) { status("مدة IP الثابت يجب أن تكون بين 3 و1440 دقيقة"); return@button }
                 val body = JSONObject().put("country", cc)
                 if (mins != null) body.put("stickyMinutes", mins)
                 api("توليد خط SOCKS5...") {
