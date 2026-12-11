@@ -30,7 +30,7 @@ This isolated project uses the standard HProxy API on the BODEX owner's account.
 - Admin `GET /admin/payments`: pending payment review queue.
 - Admin `POST /admin/payments/review`: confirm or reject a payment. A confirmed top-up credits the wallet; a confirmed direct purchase runs the normal supplier order path.
 - Admin `POST /admin/wallet/credit`: audited manual wallet credit with a unique reference.
-- Wallet-funded supplier orders reserve customer balance in the D1 transaction batch before calling HProxy. Definite supplier 4xx rejection is refunded; ambiguous supplier outcomes remain locked for reconciliation to avoid double-spending.
+- Payment confirmation and the corresponding wallet credit are committed together in a D1 batch, preventing a confirmed payment from being stranded without its credit if the Worker is interrupted. Wallet-funded supplier orders reserve customer balance in the D1 transaction batch before calling HProxy. Definite supplier 4xx rejection is refunded; ambiguous supplier outcomes remain locked for reconciliation to avoid double-spending.
 - The app currently records payment requests and waits for admin confirmation. **NOWPayments checkout creation/webhooks are not integrated yet**; NOWPayments intents require an operator to verify the payment in the provider dashboard before confirming. Sham Cash is also manually verified.
 - No payment method, receipt, or customer "I paid" button can credit a wallet by itself. Never confirm a payment until the funds are independently verified.
 
